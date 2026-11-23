@@ -2,6 +2,16 @@
 export type Point={x:number;y:number};
 export type Stroke={points:Point[];length:number;start:number;end:number;node:number};
 export type Diagram={strokes:Stroke[];nodes:Array<{x:number;y:number;width:number;height:number;reveal:number}>;duration:number;height:number};
+export function advanceDrawing(d:Diagram,time:number,delta:number,narrated:number){
+ const next=Math.min(d.duration,time+Math.max(0,delta));
+ const gate=d.nodes[narrated];
+ if(gate&&next>=gate.reveal)return {time:gate.reveal,step:narrated,done:false};
+ return {time:next,step:null,done:next>=d.duration};
+}
+export function boardCamera(width:number,height:number,top:number,viewportHeight=430){
+ const scale=Math.min(1,viewportHeight/height);
+ return {scale,left:width*(1-scale)/2,top:(viewportHeight-height*scale)/2-top*scale};
+}
 const distance=(a:Point,b:Point)=>Math.hypot(b.x-a.x,b.y-a.y);
 export function trace(points:Point[],travel:number):Point[]{
  if(!points.length)return [];

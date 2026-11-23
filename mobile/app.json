@@ -2,7 +2,7 @@
   "expo": {
     "name": "AI Voice Textbook Tutor",
     "slug": "ai-voice-textbook-tutor",
-    "version": "0.1.4",
+    "version": "0.1.5",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "plugins": [
@@ -15,7 +15,7 @@
     ],
     "android": {
       "package": "com.gillanigames.voicetextbooktutor",
-      "versionCode": 5
+      "versionCode": 6
     }
   }
 }

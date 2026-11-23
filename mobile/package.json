@@ -1,6 +1,6 @@
 {
   "name": "ai-voice-textbook-tutor-mobile",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@types/react": "~19.1.10",
+    "react-test-renderer": "19.1.0",
     "typescript": "~5.9.2"
   }
 }

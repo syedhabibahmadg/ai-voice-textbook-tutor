@@ -6,6 +6,7 @@ import { ActivityIndicator, AppState, Linking, Pressable, SafeAreaView, ScrollVi
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorderState, useAudioRecorder, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { voiceActivity } from './voiceActivity';
+import { narrationChunks } from './narration';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeServer, requestServer, transcribeAudio } from './server';
 function Button({title,onPress,disabled=false}:{title:string;onPress:()=>void;disabled?:boolean}) {
@@ -25,7 +26,10 @@ export default function App() {
  const [transcribing,setTranscribing]=useState(false);
  const [speechState,setSpeechState]=useState('Stopped');
  const [showText,setShowText]=useState(false);
- const speech=useRef({sentences:[] as string[],index:0,epoch:0,language:'en'});
+ const speech=useRef({sentences:[] as string[],index:0,epoch:0,language:'en',resolve:null as ((value:boolean)=>void)|null,abort:null as AbortController|null,timer:null as ReturnType<typeof setTimeout>|null});
+ const [lessonSession,setLessonSession]=useState(0),[lessonActive,setLessonActive]=useState(false);
+ const lessonEpoch=useRef(0);
+ const replayStarting=useRef(false);
  const [storageReady, setStorageReady] = useState(false);
  useEffect(() => {
   AsyncStorage.multiGet(['tutor.server.v1','tutor.language.v1']).then(values => {
@@ -65,20 +69,30 @@ export default function App() {
  const voicePlayer=useAudioPlayer(null);
  const voicePlayback=useAudioPlayerStatus(voicePlayer);
  const edgeSpeaking=useRef(false);
- useEffect(()=>{if(voicePlayback.didJustFinish&&edgeSpeaking.current){edgeSpeaking.current=false;speakNext(speech.current.epoch);}},[voicePlayback.didJustFinish]);
+ useEffect(()=>{if(voicePlayback.didJustFinish&&edgeSpeaking.current){edgeSpeaking.current=false;speech.current.index++;speakNext(speech.current.epoch);}},[voicePlayback.didJustFinish]);
+ function settleNarration(okay:boolean){
+  if(speech.current.timer)clearTimeout(speech.current.timer);speech.current.timer=null;
+  const resolve=speech.current.resolve;speech.current.resolve=null;resolve?.(okay);
+ }
+ function stopNarration(){
+  speech.current.epoch++;speech.current.abort?.abort();speech.current.abort=null;
+  settleNarration(false);edgeSpeaking.current=false;voicePlayer.pause();setSpeechState('Stopped');
+  return Speech.stop();
+ }
+ function stopLesson(){lessonEpoch.current++;setLessonActive(false);stopNarration();}
  function endConversation(){
   voice.current.active=false;voice.current.monitor=false;voice.current.abort?.abort();voice.current.epoch++;setVoiceActive(false);setVoicePhase('Ready');
-  speech.current.epoch++;Speech.stop();voicePlayer.pause();edgeSpeaking.current=false;setSpeechState('Stopped');
+  stopLesson();
   if(recorder.isRecording)recorder.stop().catch(()=>{});
   setRecording(false);
  }
  useEffect(()=>{if(screen!=='chat')endConversation();},[screen,base,book?.id,chapter?.id]);
- useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')endConversation();});return()=>{subscription.remove();voice.current.active=false;voice.current.epoch++;Speech.stop();if(recorder.isRecording)recorder.stop().catch(()=>{});};},[recorder.id]);
+ useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')endConversation();});return()=>{subscription.remove();voice.current.active=false;voice.current.epoch++;lessonEpoch.current++;speech.current.epoch++;speech.current.abort?.abort();settleNarration(false);Speech.stop();if(recorder.isRecording)recorder.stop().catch(()=>{});};},[recorder.id]);
  useEffect(()=>{
   if(!recording||!voice.current.active||voice.current.processing)return;
   const action=voiceActivity(voice.current,recorderState.metering,Date.now());
   if(action==='interrupt'){
-   speech.current.epoch++;Speech.stop();voicePlayer.pause();edgeSpeaking.current=false;setSpeechState('Stopped');setVoicePhase('Listening');
+   stopLesson();setVoicePhase('Listening');
   }else if(action==='submit'){finishListeningRef.current();}
   else if(action==='timeout'){endConversation();setError('No speech detected. Tap the microphone and speak closer to your phone.');}
 
@@ -132,8 +146,8 @@ export default function App() {
    const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:answers.slice(-4).map(a=>a.question)},signal);
    if(!valid())return;
    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-   setAnswers(x=>[...x,{question,result}]);setShowText(true);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':'Textbook Search Mode');voice.current.processing=false;
-   await speakAnswer(result.answer);
+   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':'Textbook Search Mode');voice.current.processing=false;
+   await speakAnswer(result.answer,result.workflow);
   }catch(e){if(valid()){endConversation();setError((e as Error).message);}}
   finally{voice.current.processing=false;setTranscribing(false);setBusy(false);}
  }
@@ -148,40 +162,82 @@ export default function App() {
  }
  async function speakNext(epoch:number){
   if(epoch!==speech.current.epoch)return;
+  if(speech.current.timer)clearTimeout(speech.current.timer);
   const sentence=speech.current.sentences[speech.current.index];
   if(!sentence){
-   setSpeechState('Stopped');
-   if(voice.current.active){
-    try{if(recorder.isRecording)await recorder.stop();setRecording(false);voice.current.monitor=false;if(epoch===speech.current.epoch&&voice.current.active)await startListeningRef.current();}
-    catch{if(epoch===speech.current.epoch){endConversation();setError('Could not restart listening. Tap to talk again.');}}
+   setSpeechState('Stopped');settleNarration(true);return;
+  }
+  const fail=(message:string)=>{if(epoch===speech.current.epoch){endConversation();setError(message);}};
+  speech.current.timer=setTimeout(()=>fail('Voice playback timed out. Replay the lesson or ask again.'),240000);
+  try{
+   if(speech.current.language==='ur'){
+    setSpeechState('Preparing voice');
+    const audio=await api('/api/v1/speech/synthesize',{text:sentence},speech.current.abort?.signal);
+    if(epoch!==speech.current.epoch||!voice.current.active)return;
+    edgeSpeaking.current=true;voicePlayer.replace({uri:base+audio.audio_url});voicePlayer.play();setSpeechState('Playing');
+   }else{
+    setSpeechState('Playing');
+    Speech.speak(sentence,{language:speech.current.language,onDone:()=>{if(epoch===speech.current.epoch){speech.current.index++;speakNext(epoch);}},onError:()=>fail('Speech playback failed. Check your device voice settings.')});
    }
-   return;
-  }
-  setSpeechState('Playing');
-  Speech.speak(sentence,{language:speech.current.language,onDone:()=>{if(epoch===speech.current.epoch){speech.current.index++;speakNext(epoch);}},onError:()=>{if(epoch===speech.current.epoch){endConversation();setError('Speech playback failed. Check your device voice settings.');}}});
+  }catch(error){fail((error as Error).message);}
  }
- async function speakAnswer(text:string){
-  const conversationEpoch=voice.current.epoch;
-  await Speech.stop();speech.current.epoch++;
-  if(language==='Urdu'){
-   setVoicePhase('Understanding');
-   const audio=await api('/api/v1/speech/synthesize',{text});
-   if(!voice.current.active||conversationEpoch!==voice.current.epoch)return;
-   await startListening('Speaking');
-   if(!voice.current.active||conversationEpoch!==voice.current.epoch)return;
-   speech.current.sentences=[];speech.current.index=0;edgeSpeaking.current=true;
-   voicePlayer.replace({uri:base+audio.audio_url});voicePlayer.play();setSpeechState('Playing');return;
+ async function narrate(text:string):Promise<boolean>{
+  const stopping=stopNarration(),epoch=speech.current.epoch;
+  await stopping;if(epoch!==speech.current.epoch||!voice.current.active)return false;
+  speech.current.sentences=narrationChunks(text);speech.current.index=0;speech.current.language=language==='Urdu'?'ur':'en';speech.current.abort=new AbortController();
+  const done=new Promise<boolean>(resolve=>{speech.current.resolve=resolve;});
+  speakNext(epoch);return done;
+ }
+ async function resumeListening(session:number){
+  if(session!==lessonEpoch.current||!voice.current.active)return;
+  setLessonActive(false);
+  try{
+   if(recorder.isRecording)await recorder.stop();
+   if(session!==lessonEpoch.current||!voice.current.active)return;
+   setRecording(false);voice.current.monitor=false;await startListeningRef.current();
+  }catch{if(session===lessonEpoch.current){endConversation();setError('Could not restart listening. Tap to talk again.');}}
+ }
+ async function speakAnswer(text:string,workflow?:WorkflowData|null){
+  stopLesson();const session=lessonEpoch.current,conversationEpoch=voice.current.epoch;
+  if(language!=='Urdu'){
+   const voices=await Speech.getAvailableVoicesAsync();
+   if(session!==lessonEpoch.current||!voice.current.active)return;
+   if(!voices.some(v=>v.language.toLowerCase().startsWith('en'))){endConversation();setError('Install an English device voice to hear replies.');return;}
   }
-  const voices=await Speech.getAvailableVoicesAsync();const code=language==='Urdu'?'ur':'en';
-  if(!voices.some(v=>v.language.toLowerCase().startsWith(code))){endConversation();setError(`Install an ${code==='ur'?'Urdu':'English'} device voice to hear replies.`);return;}
-  if(!voice.current.active||conversationEpoch!==voice.current.epoch)return;
+  if(!voice.current.active||conversationEpoch!==voice.current.epoch||session!==lessonEpoch.current)return;
   await startListening('Speaking');
-  if(!voice.current.active||conversationEpoch!==voice.current.epoch)return;
-  speech.current.sentences=text.match(/[^.!?۔]+[.!?۔]*/g)||[text];speech.current.index=0;speech.current.language=code;speakNext(speech.current.epoch);
+  if(!voice.current.active||conversationEpoch!==voice.current.epoch||session!==lessonEpoch.current)return;
+  if(workflow){setLessonSession(session);setLessonActive(true);return;}
+  if(await narrate(text))await resumeListening(session);
+ }
+ async function explainStep(workflow:WorkflowData,index:number,session:number){
+  if(session!==lessonEpoch.current||!voice.current.active)return false;
+  const step=workflow.steps[index];
+  const okay=await narrate(`${step.label}. ${step.detail}`);
+  return okay&&session===lessonEpoch.current&&voice.current.active;
+ }
+ async function completeLesson(text:string,session:number){
+  if(session!==lessonEpoch.current||!voice.current.active)return;
+  // The whole drawing stays visible while the complete textbook answer is narrated.
+  if(await narrate(text))await resumeListening(session);
+ }
+ async function replayLesson(){
+  const latest=answers[answers.length-1]?.result;if(!latest?.workflow)return;
+  if(replayStarting.current)return;replayStarting.current=true;
+  stopLesson();voice.current.abort?.abort();voice.current.epoch++;voice.current.processing=false;
+  const requestEpoch=voice.current.epoch;
+  try{
+   if(recorder.isRecording)await recorder.stop();setRecording(false);
+   const permission=await AudioModule.requestRecordingPermissionsAsync();
+   if(requestEpoch!==voice.current.epoch)return;
+   if(!permission.granted){endConversation();setError('Allow microphone access to replay with voice and interruption.');return;}
+   voice.current.active=true;setVoiceActive(true);setError('');await speakAnswer(latest.answer,latest.workflow);
+  }catch(error){if(requestEpoch===voice.current.epoch){endConversation();setError((error as Error).message);}}
+  finally{replayStarting.current=false;}
  }
  async function interruptReply(){
   if(!voice.current.active||voice.current.processing)return;
-  speech.current.epoch++;voicePlayer.pause();edgeSpeaking.current=false;await Speech.stop();voicePlayer.pause();edgeSpeaking.current=false;setSpeechState('Stopped');
+  stopLesson();await Speech.stop();
   try{if(recorder.isRecording)await recorder.stop();setRecording(false);voice.current.monitor=false;await startListening();}
   catch{endConversation();setError('Tap to talk again.');}
  }
@@ -210,7 +266,7 @@ export default function App() {
   })}{!busy&&!error&&!items.length&&<Text style={s.body}>No indexed content yet. Ask the maintainer to run ingestion.</Text>}</>}
   {screen==='chat'&&<>
 
-   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'}/></>}
+   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession)} onReplay={replayLesson}/></>}
    {!currentWorkflow&&<View style={s.voicePanel}>
     <Text style={s.voiceEyebrow}>YOUR VOICE CLASSROOM</Text>
     <Text accessibilityLiveRegion="polite" style={s.voiceTitle}>{voicePhase==='Ready'?'Ask anything from your book':voicePhase==='Listening'?'I’m listening…':voicePhase==='Understanding'?'Understanding your question…':voicePhase==='Thinking'?'Finding your textbook answer…':'Speaking · you can interrupt'}</Text>

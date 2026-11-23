@@ -1,6 +1,6 @@
 // Exercise stroke interpolation and layout at actual narrow phone widths.
 const assert=require('node:assert/strict');
-const {trace,diagram}=require(require('node:path').resolve(process.argv[2]));
+const {trace,diagram,advanceDrawing,boardCamera}=require(require('node:path').resolve(process.argv[2]));
 const points=[{x:0,y:0},{x:10,y:0},{x:10,y:10}];
 assert.deepEqual(trace(points,5).at(-1),{x:5,y:0});
 assert.deepEqual(trace(points,15).at(-1),{x:10,y:5});
@@ -23,5 +23,18 @@ for(const width of [180,280,390])for(const count of [2,7])for(const flow of [tru
   assert.deepEqual(outline.points[0],outline.points.at(-1));
  }
  assert(d.duration>previous);
+ // Even a late frame must stop at each narration gate, never skip a step.
+ let time=0;
+ for(let i=0;i<count;i++){
+  const next=advanceDrawing(d,time,1e6,i);
+  assert.equal(next.step,i);assert.equal(next.time,d.nodes[i].reveal);assert.equal(next.done,false);
+  assert.equal(advanceDrawing(d,next.time,1e6,i).time,next.time);
+  time=next.time;
+ }
+ assert.equal(advanceDrawing(d,time,1e6,count).done,true);
+ const camera=boardCamera(width,Math.max(430,d.height),0);
+ assert(camera.top>=0&&camera.left>=0);
+ assert(d.height*camera.scale<=430+1e-6);
+ assert(width*camera.scale<=width);
 }
-console.log('PASS: pen interpolation, stroke sequence, closed outlines, arrows/brackets and 12 phone layouts');
+console.log('PASS: pen strokes, 12 phone layouts, narration gates and full-diagram fit');

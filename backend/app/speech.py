@@ -77,9 +77,21 @@ class Synthesis(BaseModel):
 _AUDIO={}
 _TTS_GATE=asyncio.Semaphore(2)
 
+async def render_urdu(text:str):
+    import edge_tts
+    for attempt in range(3):
+        try:
+            result=bytearray()
+            async for part in edge_tts.Communicate(text,'ur-PK-AsadNeural',rate='-5%').stream():
+                if part['type']=='audio':result.extend(part['data'])
+            if not result:raise ValueError('No audio')
+            return bytes(result)
+        except Exception:
+            if attempt==2:raise
+            await asyncio.sleep(0.5*(2**attempt))
+
 @router.post('/synthesize')
 async def synthesize(q:Synthesis):
-    import edge_tts
     key=hashlib.sha256(q.text.encode()).hexdigest()
     now=time.monotonic()
     for old in list(_AUDIO):
@@ -87,13 +99,9 @@ async def synthesize(q:Synthesis):
     if key not in _AUDIO:
         try:
             async with _TTS_GATE:
-                async def render():
-                    result=bytearray()
-                    async for part in edge_tts.Communicate(q.text,'ur-PK-AsadNeural',rate='-5%').stream():
-                        if part['type']=='audio':result.extend(part['data'])
-                    if not result:raise ValueError('No audio')
-                    return bytes(result)
-                audio=await asyncio.wait_for(render(),timeout=25)
+                # Transient voice-provider disconnects should not abort an entire lesson.
+                # Keep the total render budget below the mobile request's 20-second timeout.
+                audio=await asyncio.wait_for(render_urdu(q.text),timeout=18)
             if len(_AUDIO)>=24:_AUDIO.pop(next(iter(_AUDIO)))
             _AUDIO[key]=(now,audio)
         except Exception:raise HTTPException(503,'Urdu voice service unavailable. Retry; the text answer is available.')
