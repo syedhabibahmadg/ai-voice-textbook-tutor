@@ -46,3 +46,12 @@ Remaining: physical-device echo/interruption evaluation, Urdu speech evaluation,
 - Reviewed actual chapter-opening text rather than relying on outdated contents page offsets or per-page PDF bookmarks. Computer model papers after PDF140, Chemistry after PDF261 and English after PDF159 are separated from teaching chapters.
 - All 61 chapters passed first/last meaningful-content retrieval with book/chapter/page-range isolation. TypeScript and existing backend regression checks passed.
 - New home source adds Class 11/Class 12 tabs and ready-book shortcuts. The final rebuild and paid live generation matrix were not executed: automatic permission review timed out twice. Existing installed APK users can use Start learning -> Class 12 after the backend catalog activation. No new live-answer or new-build success is claimed for this checkpoint.
+
+
+## Animated explanation workflows and fuller answers
+- Added a validated workflow response object (flow or teaching outline, 2–7 localized steps). Every node references a retrieved evidence ID; invalid diagrams are discarded without losing a valid text answer. Processes use arrows; outlines avoid inventing causal arrows.
+- Mobile renders the workflow prominently with progressive node fade/draw animation and replay. This is progressive rendering after the validated response, not token-streaming model output. Full response text opens automatically.
+- Removed the former 50–80-word instruction; explanatory answers now include numbered steps, supporting detail and recap, with a larger completion budget. Real checks: English 181 words/7 nodes, Urdu 233 words/7 nodes; a live HTTP test returned 260 words/6 nodes.
+- Backend regression suite: 23 tests passed. TypeScript passed. Device rendering has not been verified on a physical phone.
+- Added restart_server.bat to explicitly reload the running tutor after a backend update. Normal start still avoids duplicate servers; restart refuses to stop a listener whose command is not the expected tutor.
+- APK target v0.1.3 / version code 4.

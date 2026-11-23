@@ -11,7 +11,7 @@ router=APIRouter(prefix='/api/v1/speech')
 LIMIT=20*1024*1024
 
 @router.post('/transcribe')
-def transcribe(file: UploadFile=File(...), language: str=Form('auto'), start_seconds: float=Form(0,ge=0,le=120)):
+def transcribe(file: UploadFile=File(...), language: str=Form('auto'), start_seconds: float=Form(0,ge=0,le=600)):
     if language not in ['auto','en','ur']:
         raise HTTPException(422,'Language must be auto, en or ur')
     suffix=Path(file.filename or '').suffix.lower()
@@ -39,10 +39,10 @@ def transcribe(file: UploadFile=File(...), language: str=Form('auto'), start_sec
                 probe=subprocess.run(['ffprobe','-v','error','-show_entries','format=duration:stream=codec_type','-of','json',str(path)],capture_output=True,text=True,timeout=10,check=True)
                 info=json.loads(probe.stdout)
                 duration=float(info['format']['duration'])
-                if duration<=0 or duration>120 or not any(s['codec_type']=='audio' for s in info['streams']):
+                if duration<=0 or duration>600 or not any(s['codec_type']=='audio' for s in info['streams']):
                     raise ValueError('Invalid audio duration')
             except Exception:
-                raise HTTPException(422,'Invalid audio or duration exceeds 120 seconds')
+                raise HTTPException(422,'Invalid audio or duration exceeds 600 seconds')
             if start_seconds:
                 if start_seconds>=duration-0.05:raise HTTPException(422,'Speech start must be inside the recording')
                 if not shutil.which('ffmpeg'):raise HTTPException(503,'Speech interruption requires ffmpeg on the server PATH.')

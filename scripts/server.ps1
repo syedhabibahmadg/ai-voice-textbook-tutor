@@ -1,4 +1,4 @@
-param([switch]$Setup)
+param([switch]$Setup,[switch]$Restart)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repo
@@ -27,6 +27,15 @@ try {
     & $venvPython -c 'import fastapi,uvicorn,fitz,groq,dotenv,multipart'
     if ($LASTEXITCODE) { throw 'Dependencies are missing. Run setup_server.bat.' }
     $listener = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
+    if ($listener -and $Restart) {
+        foreach ($tutorPid in ($listener.OwningProcess | Select-Object -Unique)) {
+            $runningTutor=Get-CimInstance Win32_Process -Filter "ProcessId=$tutorPid"
+            if ($runningTutor.CommandLine -notmatch 'uvicorn\s+backend\.app\.main:app') { throw 'Port 8000 belongs to another service. It was left running.' }
+            Stop-Process -Id $tutorPid -ErrorAction Stop
+            Wait-Process -Id $tutorPid -Timeout 10 -ErrorAction SilentlyContinue
+        }
+        $listener=$null
+    }
     if ($listener) {
         try {
             $health = Invoke-RestMethod 'http://127.0.0.1:8000/health' -TimeoutSec 3

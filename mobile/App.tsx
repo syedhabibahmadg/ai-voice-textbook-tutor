@@ -1,4 +1,5 @@
 import Home from './Home';
+import Workflow,{WorkflowData} from './Workflow';
 import {StatusBar} from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -13,7 +14,7 @@ function Button({title,onPress,disabled=false}:{title:string;onPress:()=>void;di
 type Book = { id: string; title: string; status: string; chunk_count?: number };
 type Chapter = { chapter_title?:string; id: string; page_start: number; page_end: number };
 type Citation = { id: string; title: string; page: number; source_url: string };
-type Answer = { answer: string; grounded: boolean; citations: Citation[]; provider:string; model?:string; mode:string };
+type Answer = { workflow?:WorkflowData|null; answer: string; grounded: boolean; citations: Citation[]; provider:string; model?:string; mode:string };
 type Screen = 'welcome' | 'grade' | 'subject' | 'book' | 'chapter' | 'chat' | 'settings';
 export default function App() {
  const [base, setBase] = useState('');
@@ -131,7 +132,7 @@ export default function App() {
    const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:answers.slice(-4).map(a=>a.question)},signal);
    if(!valid())return;
    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-   setAnswers(x=>[...x,{question,result}]);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':'Textbook Search Mode');voice.current.processing=false;
+   setAnswers(x=>[...x,{question,result}]);setShowText(true);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':'Textbook Search Mode');voice.current.processing=false;
    await speakAnswer(result.answer);
   }catch(e){if(valid()){endConversation();setError((e as Error).message);}}
   finally{voice.current.processing=false;setTranscribing(false);setBusy(false);}
@@ -184,6 +185,7 @@ export default function App() {
   try{if(recorder.isRecording)await recorder.stop();setRecording(false);voice.current.monitor=false;await startListening();}
   catch{endConversation();setError('Tap to talk again.');}
  }
+ const currentWorkflow=answers.length?answers[answers.length-1].result.workflow:null;
  const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current};
  return <SafeAreaView style={[s.root,screen==='welcome'&&{backgroundColor:'#f6f5f0'}]}><StatusBar style="dark"/><ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
   {screen!=='welcome'&&<>  <View style={s.top}><Text style={s.brand}>TEXTBOOK / TUTOR</Text><Button title="Settings" onPress={openSettings}/></View>
@@ -208,13 +210,14 @@ export default function App() {
   })}{!busy&&!error&&!items.length&&<Text style={s.body}>No indexed content yet. Ask the maintainer to run ingestion.</Text>}</>}
   {screen==='chat'&&<>
 
-   <View style={s.voicePanel}>
+   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'}/></>}
+   {!currentWorkflow&&<View style={s.voicePanel}>
     <Text style={s.voiceEyebrow}>YOUR VOICE CLASSROOM</Text>
     <Text accessibilityLiveRegion="polite" style={s.voiceTitle}>{voicePhase==='Ready'?'Ask anything from your book':voicePhase==='Listening'?'I’m listening…':voicePhase==='Understanding'?'Understanding your question…':voicePhase==='Thinking'?'Finding your textbook answer…':'Speaking · you can interrupt'}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={voiceActive?'End voice conversation':'Start voice conversation'} onPress={toggleConversation} style={[s.mic,voiceActive&&s.micActive]}><Text style={s.micIcon}>{voiceActive?'■':'●'}</Text><Text style={s.micText}>{voiceActive?'End conversation':'Tap to talk'}</Text></Pressable>
     <Text style={s.voiceHint}>{voiceActive?'Pause briefly for your answer. Speak again to interrupt a reply.':'One tap starts your conversation. Ask naturally and hear your answer.'}</Text>
     <View style={s.wave}>{[14,26,38,20,46,30,18].map((height,i)=><View key={i} style={[s.waveBar,{height:voiceActive?height:8}]}/>)}</View>
-   </View>
+   </View>}
    <View style={s.responseActions}><Pressable accessibilityRole="button" accessibilityLabel={showText?'Hide response text':'Show response text'} onPress={()=>setShowText(x=>!x)} style={s.textToggle}><Text style={s.actionText}>{showText?'Hide text':'Text response'}</Text></Pressable>{voicePhase==='Speaking'&&<Pressable accessibilityRole="button" onPress={interruptReply} style={s.textToggle}><Text style={s.actionText}>Interrupt reply</Text></Pressable>}</View>
    {showText&&<View style={s.card}><Text style={s.question}>Conversation</Text>{answers.length?answers.slice(-3).map((a,i)=><View key={i} style={{gap:8}}><Text style={s.question}>{a.question}</Text><Text selectable style={s.body}>{a.result.answer}</Text></View>):<Text style={s.muted}>Your question and the tutor’s answer will appear here.</Text>}</View>}
    <Text style={s.muted}>Audio is sent through your laptop to Groq. Tap End conversation to stop the microphone.</Text>

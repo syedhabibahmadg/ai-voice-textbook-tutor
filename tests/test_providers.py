@@ -95,3 +95,14 @@ def test_urdu_generated_abstention_is_localized(monkeypatch):
     monkeypatch.setattr(p,'groq_client',lambda:fake_groq('{"abstain":true,"answer":"No supporting evidence.","sources":[]}'))
     result=p.generate('Question',EVIDENCE,'Urdu')
     assert result['answer']==p.no_evidence_message('Urdu')
+
+
+def test_workflow_uses_real_evidence_and_invalid_steps_are_omitted():
+    valid={'answer':'An atom needs energy to lose an electron.','sources':[{'id':'real:12:0','quote':'energy needed to remove one electron'}],'workflow':{'kind':'flow','title':'Electron removal','steps':[{'label':'Supply energy','detail':'Energy is needed.','source_id':'real:12:0'},{'label':'Remove electron','detail':'One electron is removed.','source_id':'real:12:0'}]}}
+    result=p.validate(json.dumps(valid),EVIDENCE)
+    assert len(result['workflow']['steps'])==2 and result['workflow']['kind']=='flow'
+    valid['workflow']['steps'][1]['source_id']='invented'
+    result=p.validate(json.dumps(valid),EVIDENCE)
+    assert result['grounded'] and result['workflow'] is None
+    valid['workflow']['steps'][1]['source_id']=[]
+    assert p.validate(json.dumps(valid),EVIDENCE)['workflow'] is None
