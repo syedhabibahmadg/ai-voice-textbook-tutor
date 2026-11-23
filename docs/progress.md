@@ -55,3 +55,10 @@ Remaining: physical-device echo/interruption evaluation, Urdu speech evaluation,
 - Backend regression suite: 23 tests passed. TypeScript passed. Device rendering has not been verified on a physical phone.
 - Added restart_server.bat to explicitly reload the running tutor after a backend update. Normal start still avoids duplicate servers; restart refuses to stop a listener whose command is not the expected tutor.
 - APK target v0.1.3 / version code 4.
+
+## v0.1.4 — pen-traced workflow whiteboard
+
+Replaced the fade-in workflow cards with native SVG strokes. The pen traverses the actual path distance to draw rounded outlines, connecting lines and arrowheads in order. Teaching outlines use brackets rather than causal arrows. Labels appear only after the outline closes; the board scrolls to the active step. Pause/resume and replay are available, with Urdu labels and explanations retained. Drawing begins after the grounded workflow response arrives; raw model streaming and speech-word synchronization are not implemented.
+
+Validation: TypeScript passed. Geometry checks cover partial line interpolation, sequential strokes, closed outlines, flow arrows versus outline brackets, and 12 narrow/normal phone layouts. `outputs/Turtle-Pen-Drawing-Preview.mp4` renders the actual shared geometry engine; it is explicitly labelled as a preview, not native-phone footage. Native interaction could not be verified on a phone in this session.
+Release validation: v0.1.4 APK built successfully; versionCode 5 and APK v2 signature verified. Server API key absent from APK. Artifact: outputs/AI-Voice-Textbook-Tutor-v0.1.4.apk.
