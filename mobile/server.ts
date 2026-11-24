@@ -1,3 +1,4 @@
+import {Platform} from 'react-native';
 export function normalizeServer(value: string): string {
   const input = value.trim();
   if (!input) throw new Error('Enter your laptop server IP or URL.');
@@ -40,7 +41,14 @@ export async function requestServer(base: string, path: string, body?: unknown, 
 export async function transcribeAudio(base: string, uri: string, language: string, startSeconds=0, externalSignal?:AbortSignal) {
   if (!base) throw new Error('Configure your server first.');
   const form = new FormData();
-  form.append('file', { uri, name:'question.m4a', type:'audio/mp4' } as unknown as Blob);
+  if(Platform.OS==='web'){
+    const audio=await fetch(uri).then(response=>response.blob());
+    form.append('file',audio,'question.'+(audio.type.includes('wav')?'wav':audio.type.includes('webm')?'webm':'m4a'));
+  }else {
+    const extension=uri.match(/\.(mp3|wav|webm|m4a)(?:\?|$)/)?.[1]??'m4a';
+    const type=extension==='mp3'?'audio/mpeg':extension==='wav'?'audio/wav':extension==='webm'?'audio/webm':'audio/mp4';
+    form.append('file', { uri, name:`question.${extension}`, type } as unknown as Blob);
+  }
   form.append('language',language);form.append('start_seconds',String(startSeconds));
   const controller=new AbortController();const onAbort=()=>controller.abort();externalSignal?.addEventListener('abort',onAbort);if(externalSignal?.aborted)controller.abort();const timer=setTimeout(()=>controller.abort(),60000);
   try {

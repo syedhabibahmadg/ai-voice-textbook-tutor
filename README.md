@@ -73,3 +73,10 @@ Tap **Tap to talk** once, ask a question and pause about one second. The tutor r
 The server uses cached whole-book indexes, brief generated replies and reusable Groq connections. Five verified warm Groq whole-book samples took 0.67–1.05 seconds on the server; the full voice cycle also includes the silence pause, transcription and device playback. Whisper turbo and mono 16kHz capture reduce transcription overhead.
 
 To rebuild only these indexes with installed English OCR data: set `TUTOR_OCR_LANG=eng`, then run `python -m rag.ingest --pdf-dir data/raw --grade 11 --subjects Computer English Math Chemistry`. OCR uses 180 DPI and up to four workers. PDF files, indexes and credentials stay outside Git.
+
+
+## Tutor Studio Android release
+
+Install `outputs/Tutor-Studio-v0.3.1.apk` from the parent delivery folder. Tutor Studio installs separately from the original AI Voice Textbook Tutor; do not uninstall the original app. Run `restart_server.bat` after updating the backend, then save the laptop URL printed by the server in Tutor Studio Settings. Both apps can use the same server.
+
+Tutor Studio adds topic illustrations, filled animated diagrams, fullscreen review, replay and selected-step speech, faster Urdu speech, language-safe answers, voice prefetching and independent microphone controls. The illustration library supports named concepts and distinct teaching actions; it is not an unrestricted image generator. Keep the Groq key in `backend/.env` on the PC only.

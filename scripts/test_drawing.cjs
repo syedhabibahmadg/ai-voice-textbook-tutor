@@ -23,7 +23,6 @@ for(const width of [180,280,390])for(const count of [2,7])for(const flow of [tru
   assert.deepEqual(outline.points[0],outline.points.at(-1));
  }
  assert(d.duration>previous);
- // Even a late frame must stop at each narration gate, never skip a step.
  let time=0;
  for(let i=0;i<count;i++){
   const next=advanceDrawing(d,time,1e6,i);
@@ -38,3 +37,17 @@ for(const width of [180,280,390])for(const count of [2,7])for(const flow of [tru
  assert(width*camera.scale<=width);
 }
 console.log('PASS: pen strokes, 12 phone layouts, narration gates and full-diagram fit');
+const shapes=['terminal','input','process','decision','document','concept'];
+const mixed=diagram(320,6,true,shapes);
+assert.deepEqual(mixed.nodes.map(n=>n.shape),shapes);
+assert(new Set(mixed.nodes.map((n,i)=>mixed.strokes.filter(s=>s.node===i).at(-1).points.map(p=>`${(p.x-n.x).toFixed(1)},${(p.y-n.y).toFixed(1)}`).join(' '))).size>=5);
+console.log('PASS: meaningful oval, input, process, decision and document outlines');
+for(const width of [180,320]){
+ const visuals=['computer','apple','atom','cell','plant','circuit','book','bulb'];
+ const scene=diagram(width,visuals.length,true,[],visuals);
+ assert.deepEqual(scene.nodes.map(n=>n.visual),visuals);
+ assert(scene.strokes.some(s=>s.fill==='#ef756c'),'Apple must have red fill');
+ for(const stroke of scene.strokes)for(const point of stroke.points){assert(Number.isFinite(point.x)&&Number.isFinite(point.y));assert(point.x>=0&&point.x<=width&&point.y>=0&&point.y<=scene.height);}
+ for(let i=0;i<visuals.length;i++)assert.equal(advanceDrawing(scene,0,1e9,i).time,scene.nodes[i].reveal);
+}
+console.log('PASS: 8 traced illustrations, fill colors, narrow layouts and speech gates');

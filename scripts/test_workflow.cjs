@@ -7,7 +7,7 @@ let clock=0,id=0,frames=new Map();
 global.requestAnimationFrame=cb=>{frames.set(++id,cb);return id;};global.cancelAnimationFrame=i=>frames.delete(i);
 const load=Module._load;
 Module._load=function(name,parent,isMain){
- if(name==='react-native')return {View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:v=>v}};
+ if(name==='react-native')return {Modal:'Modal',SafeAreaView:'SafeAreaView',View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:v=>v}};
  if(name==='react-native-svg')return {__esModule:true,default:'Svg',Circle:'Circle',Path:'Path'};
  return load.call(this,name,parent,isMain);
 };
@@ -18,10 +18,11 @@ async function frame(){clock+=80;const batch=[...frames.values()];frames.clear()
 async function until(test){for(let i=0;i<600&&!test();i++)await frame();assert(test(),'Expected lesson state was not reached');}
 function text(root){return root.findAllByType('Text').map(n=>n.children.join('')).join('\n');}
 async function main(){
- let calls=[],pending=[],complete=0,replays=0;
- const props={data,session:1,enabled:true,onStep:i=>{calls.push(i);return new Promise(resolve=>pending.push(resolve));},onComplete:async()=>{complete++;},onReplay:()=>replays++};
+ let calls=[],pending=[],complete=0,replays=0,reads=[];
+ const props={data,session:1,enabled:true,onStep:i=>{calls.push(i);return new Promise(resolve=>pending.push(resolve));},onComplete:async()=>{complete++;},onReplay:()=>replays++,onReadStep:i=>reads.push(i)};
  let renderer;await act(async()=>{renderer=create(React.createElement(Workflow,props));});
  await until(()=>calls.length===1);assert.deepEqual(calls,[0]);
+ await act(async()=>renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Drawing speed').props.onPress());assert(text(renderer.root).includes('2×'));
  for(let i=0;i<50;i++)await frame();assert.deepEqual(calls,[0],'Drawing advanced before voice completed');
  await act(async()=>pending.shift()(true));await until(()=>calls.length===2);assert.deepEqual(calls,[0,1]);
  await act(async()=>pending.shift()(true));await until(()=>complete===1);
@@ -37,6 +38,11 @@ async function main(){
  await act(async()=>renderer.update(React.createElement(Workflow,{...props,data:seven,session:2,onStep:async()=>true})));
  await until(()=>complete===2);for(let i=0;i<15;i++)await frame();
  const view=renderer.root.findByType('Svg').props.viewBox.split(' ').map(Number);assert.equal(view[1],0);assert(view[3]>1000);assert.equal(renderer.root.findAllByType('Pressable').filter(n=>n.props.accessibilityLabel?.startsWith('Step ')).length,7);
+ await act(async()=>renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Open full screen diagram').props.onPress());
+ const modal=renderer.root.findByType('Modal');assert.equal(renderer.root.findAllByType('Svg').length,2);
+ await act(async()=>modal.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Step 4').props.onPress());
+ assert.equal(renderer.root.findAllByType('Modal').length,0);
+ await act(async()=>renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Read selected step').props.onPress());assert.deepEqual(reads,[3]);
  // Interrupt while waiting for narration; resolving that stale narration must not continue.
  calls=[];pending=[];
  await act(async()=>renderer.update(React.createElement(Workflow,{...props,session:3})));

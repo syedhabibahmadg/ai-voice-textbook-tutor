@@ -106,3 +106,36 @@ def test_workflow_uses_real_evidence_and_invalid_steps_are_omitted():
     assert result['grounded'] and result['workflow'] is None
     valid['workflow']['steps'][1]['source_id']=[]
     assert p.validate(json.dumps(valid),EVIDENCE)['workflow'] is None
+
+def test_workflow_narrates_complete_displayed_sections_and_validates_shapes():
+    body={'answer':'Introduction.\n1. Supply energy. This is the complete first explanation.\n2. Remove one electron. This is the complete second explanation.','sources':[{'id':'real:12:0','quote':'energy needed to remove one electron'}],'workflow':{'kind':'flow','title':'Electron removal','steps':[{'label':'Energy','detail':'Short label explanation.','answer_section':1,'shape':'input','source_id':'real:12:0'},{'label':'Electron','detail':'Short summary.','answer_section':2,'shape':['invalid'],'source_id':'real:12:0'}]}}
+    result=p.validate(json.dumps(body),EVIDENCE)
+    assert result['workflow']['steps'][0]['explanation']=='Supply energy. This is the complete first explanation.'
+    assert result['workflow']['steps'][0]['shape']=='input'
+    assert result['workflow']['steps'][1]['shape']=='process'
+
+def test_english_language_guard_checks_diagram_and_answer_but_keeps_original_sources():
+    answer={'answer':'A complete English explanation.','workflow':{'title':'Process','steps':[{'label':'Design','detail':'Draw a plan.','explanation':'Draw a complete plan.'}]},'citations':[{'text':'اصل کتاب'}]}
+    assert p.require_response_language(answer,'English') is answer
+    answer['workflow']['title']='اردو عنوان'
+    with pytest.raises(ValueError,match='response_language_mismatch'):p.require_response_language(answer,'English')
+    assert p.require_response_language(answer,'Urdu') is answer
+
+def test_urdu_preserves_english_technical_spelling_without_changing_source_quotes():
+    result={'answer':'سافٹ ویئر کا ڈیزائن اور ٹیسٹنگ','workflow':{'title':'کوڈنگ','steps':[{'label':'ڈیزائن','detail':'کوڈ لکھیں','explanation':'ڈیٹا بیس بنائیں'}]},'citations':[{'text':'اصل سافٹ ویئر'}]}
+    p.require_response_language(result,'Urdu')
+    assert result['answer']=='Software کا Design اور Testing'
+    assert result['workflow']['steps'][0]['detail']=='Code لکھیں'
+    assert result['citations'][0]['text']=='اصل سافٹ ویئر'
+
+def test_visuals_are_bounded_metadata_and_recognize_supported_objects():
+    evidence=[dict(EVIDENCE[0],subject='Computer',text='A computer runs programs. An apple is a fruit.')]
+    body={'answer':'A computer runs programs. An apple is a fruit.','sources':[{'id':'real:12:0','quote':'A computer runs programs.'}],'workflow':{'kind':'outline','title':'Objects','steps':[{'label':'Computer','detail':'A computer runs programs.','source_id':'real:12:0','visual':{'unsafe':'code'}},{'label':'Apple','detail':'An apple is a fruit.','source_id':'real:12:0','visual':'unknown'}]}}
+    result=p.validate(json.dumps(body),evidence)
+    assert [s['visual'] for s in result['workflow']['steps']]==['computer','apple']
+
+def test_teaching_scenes_follow_the_step_action_instead_of_repeating_computer():
+    labels=['Requirements Gathering','Design','Coding','Testing','Deployment','Maintenance']
+    assert [p.teaching_scene(label,'computer') for label in labels]==['requirements','blueprint','code','testing','deployment','maintenance']
+    assert p.teaching_scene('Genetic Code','cell')=='cell'
+    assert p.teaching_scene('Code of Conduct','book')=='book'

@@ -1,6 +1,8 @@
 // Bounded chunks work with both device speech and the Urdu synthesis endpoint.
+export function plainText(text:string){return text.replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1').replace(/^#{1,6}\s+/gm,'').trim();}
+export function lessonIntroduction(text:string){return plainText(text.split(/^\s*(?:\*\*)?\d+[.)۔]\s*/m)[0]);}
 export function narrationChunks(text:string,limit=1800):string[]{
- const clean=text.replace(/[*#`]/g,'').trim();
+ const clean=plainText(text);
  const chunks:string[]=[];let rest=clean;
  while(rest.length>limit){
   let cut=Math.max(rest.lastIndexOf('۔',limit),rest.lastIndexOf('.',limit),rest.lastIndexOf('\n',limit));

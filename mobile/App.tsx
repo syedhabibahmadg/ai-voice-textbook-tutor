@@ -1,12 +1,15 @@
 import Home from './Home';
+import * as FileSystem from 'expo-file-system/legacy';
 import Workflow,{WorkflowData} from './Workflow';
 import {StatusBar} from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, AppState, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, AppState, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorderState, useAudioRecorder, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { voiceActivity } from './voiceActivity';
-import { narrationChunks } from './narration';
+import { narrationChunks,plainText,lessonIntroduction } from './narration';
+import { retryVoice } from './voiceRetry';
+import {AudioQueue} from './audioQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { normalizeServer, requestServer, transcribeAudio } from './server';
 function Button({title,onPress,disabled=false}:{title:string;onPress:()=>void;disabled?:boolean}) {
@@ -25,11 +28,17 @@ export default function App() {
  const [language,setLanguage]=useState('English');
  const [transcribing,setTranscribing]=useState(false);
  const [speechState,setSpeechState]=useState('Stopped');
+ const [voiceIssue,setVoiceIssue]=useState(''),[textLesson,setTextLesson]=useState(false);
+ const voiceTextOnly=useRef(false);
  const [showText,setShowText]=useState(false);
- const speech=useRef({sentences:[] as string[],index:0,epoch:0,language:'en',resolve:null as ((value:boolean)=>void)|null,abort:null as AbortController|null,timer:null as ReturnType<typeof setTimeout>|null});
+ const speech=useRef({sentences:[] as string[],index:0,epoch:0,language:'en',waiting:false,resolve:null as ((value:boolean)=>void)|null,abort:null as AbortController|null,timer:null as ReturnType<typeof setTimeout>|null});
  const [lessonSession,setLessonSession]=useState(0),[lessonActive,setLessonActive]=useState(false);
  const lessonEpoch=useRef(0);
  const replayStarting=useRef(false);
+ const recordedDemo=useRef(false);
+ const playbackOnly=useRef(false);
+ const preparedAudio=useRef(new AudioQueue<{audio_url:string}>());
+ const englishCloud=useRef(false),deviceEnglish=useRef<boolean|null>(null);
  const [storageReady, setStorageReady] = useState(false);
  useEffect(() => {
   AsyncStorage.multiGet(['tutor.server.v1','tutor.language.v1']).then(values => {
@@ -48,14 +57,17 @@ export default function App() {
  const [items, setItems] = useState<Array<number | string | Book | Chapter>>([]);
  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
  const [answers, setAnswers] = useState<Array<{question:string; result:Answer}>>([]);
+ const languageQuestion=useRef<{question:string;result:Answer}|undefined>(undefined);
  const [recording, setRecording] = useState(false);
+ const [micEnabled,setMicEnabled]=useState(false),[micSwitching,setMicSwitching]=useState(false);
+ const micWanted=useRef(false),micChanging=useRef(false);
  const [voiceActive,setVoiceActive]=useState(false);
  const [voicePhase,setVoicePhase]=useState('Ready');
  const voice=useRef({active:false,processing:false,started:0,lastSound:0,heard:false,epoch:0,monitor:false,bargeSamples:0,trimStart:0,utteranceAt:0,abort:null as AbortController|null});
  const startListeningRef=useRef<()=>Promise<void>>(async()=>{});
  const finishListeningRef=useRef<()=>Promise<void>>(async()=>{});
  const contextEpoch = useRef(0);
- useEffect(() => { contextEpoch.current++; speech.current.epoch++; Speech.stop(); setSpeechState('Stopped'); setAnswers([]); setBusy(false); }, [base, grade, subject, book?.id, chapter?.id]);
+ useEffect(() => { contextEpoch.current++; speech.current.epoch++; Speech.stop(); setSpeechState('Stopped'); setAnswers([]);languageQuestion.current=undefined;setBusy(false); }, [base, grade, subject, book?.id, chapter?.id]);
  useEffect(()=>{
   let active=true;
   if(base) requestServer(base,'/api/v1/ai/status?check=true').then(status=>{
@@ -76,20 +88,23 @@ export default function App() {
  }
  function stopNarration(){
   speech.current.epoch++;speech.current.abort?.abort();speech.current.abort=null;
+  speech.current.waiting=false;setVoiceIssue('');
   settleNarration(false);edgeSpeaking.current=false;voicePlayer.pause();setSpeechState('Stopped');
   return Speech.stop();
  }
- function stopLesson(){lessonEpoch.current++;setLessonActive(false);stopNarration();}
+ function stopLesson(){lessonEpoch.current++;setLessonActive(false);preparedAudio.current.clear();stopNarration();}
  function endConversation(){
+  micWanted.current=false;setMicEnabled(false);
+  playbackOnly.current=false;
   voice.current.active=false;voice.current.monitor=false;voice.current.abort?.abort();voice.current.epoch++;setVoiceActive(false);setVoicePhase('Ready');
   stopLesson();
   if(recorder.isRecording)recorder.stop().catch(()=>{});
   setRecording(false);
  }
  useEffect(()=>{if(screen!=='chat')endConversation();},[screen,base,book?.id,chapter?.id]);
- useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')endConversation();});return()=>{subscription.remove();voice.current.active=false;voice.current.epoch++;lessonEpoch.current++;speech.current.epoch++;speech.current.abort?.abort();settleNarration(false);Speech.stop();if(recorder.isRecording)recorder.stop().catch(()=>{});};},[recorder.id]);
+ useEffect(()=>{const subscription=AppState.addEventListener('change',state=>{if(state!=='active')endConversation();});return()=>{subscription.remove();voice.current.active=false;voice.current.epoch++;lessonEpoch.current++;preparedAudio.current.clear();speech.current.epoch++;speech.current.abort?.abort();settleNarration(false);Speech.stop();if(recorder.isRecording)recorder.stop().catch(()=>{});};},[recorder.id]);
  useEffect(()=>{
-  if(!recording||!voice.current.active||voice.current.processing)return;
+  if(!recording||!micWanted.current||!voice.current.active||voice.current.processing)return;
   const action=voiceActivity(voice.current,recorderState.metering,Date.now());
   if(action==='interrupt'){
    stopLesson();setVoicePhase('Listening');
@@ -111,6 +126,24 @@ export default function App() {
    setBase(url);setServerDraft(url);setConnection('Connected');setAnswers([]);
   }catch(error){setConnection('Disconnected');setError((error as Error).message);}finally{setBusy(false);}
  }
+ async function chooseLanguage(chosen:string){
+  if(chosen===language)return;
+  const previous=answers[answers.length-1]??languageQuestion.current;languageQuestion.current=previous;
+  endConversation();const change=++contextEpoch.current;setLanguage(chosen);setAnswers([]);setError('');
+  const controller=new AbortController();voice.current.abort=controller;
+  try{
+   await AsyncStorage.setItem('tutor.language.v1',chosen);
+   if(change!==contextEpoch.current)return;
+   if(previous&&book&&base){
+    setBusy(true);
+    const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:previous.question,language:chosen,history:[]},controller.signal);
+    if(change!==contextEpoch.current||controller.signal.aborted)return;
+    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
+    setAnswers([{question:previous.question,result}]);setShowText(true);
+   }
+  }catch(error){if(change===contextEpoch.current&&!controller.signal.aborted)setError((error as Error).message);}
+  finally{if(change===contextEpoch.current)setBusy(false);}
+ }
  useEffect(() => {
   let active = true;
   const paths:Partial<Record<Screen,string>> = {grade:'/api/v1/grades',subject:`/api/v1/subjects?grade=${grade}`,book:`/api/v1/textbooks?grade=${grade}&subject=${encodeURIComponent(subject)}`,chapter:`/api/v1/chapters?textbook=${book?.id}`};
@@ -119,6 +152,7 @@ export default function App() {
  }, [screen,base,grade,subject,book?.id]);
  async function startListening(mode: 'Listening'|'Speaking'='Listening'){
   if(!voice.current.active||voice.current.processing)return;
+  if(recordedDemo.current||playbackOnly.current||!micWanted.current){setVoicePhase(mode==='Speaking'?'Speaking':'Ready');return;}
   const epoch=voice.current.epoch;
   try{
    if(!voice.current.active||epoch!==voice.current.epoch)return;
@@ -155,10 +189,31 @@ export default function App() {
  async function toggleConversation(){
   if(voice.current.active){endConversation();return;}
   if(voice.current.processing)return;
+  recordedDemo.current=false;playbackOnly.current=false;
   setError('');
   const permission=await AudioModule.requestRecordingPermissionsAsync();
   if(!permission.granted){setError('Allow microphone access to talk to your tutor.');return;}
+  micWanted.current=true;setMicEnabled(true);
   voice.current.active=true;voice.current.epoch++;setVoiceActive(true);await startListening();
+ }
+ async function toggleMicrophone(){
+  if(micChanging.current)return;micChanging.current=true;setMicSwitching(true);
+  const epoch=voice.current.epoch;
+  try{
+   if(micWanted.current){
+    micWanted.current=false;setMicEnabled(false);voice.current.monitor=false;
+    if(recorder.isRecording)await recorder.stop();setRecording(false);
+    if(voicePhase==='Listening')setVoicePhase('Ready');
+   }else{
+    const permission=await AudioModule.requestRecordingPermissionsAsync();
+    if(epoch!==voice.current.epoch)return;
+    if(!permission.granted){setError('Allow microphone access to ask a question.');return;}
+    recordedDemo.current=false;playbackOnly.current=false;micWanted.current=true;setMicEnabled(true);
+    if(!voice.current.active){voice.current.active=true;voice.current.epoch++;setVoiceActive(true);}
+    if(!voice.current.processing)await startListening(speechState==='Playing'||speechState==='Preparing voice'?'Speaking':'Listening');
+   }
+  }catch(error){micWanted.current=false;setMicEnabled(false);setError((error as Error).message);}
+  finally{micChanging.current=false;setMicSwitching(false);}
  }
  async function speakNext(epoch:number){
   if(epoch!==speech.current.epoch)return;
@@ -167,21 +222,44 @@ export default function App() {
   if(!sentence){
    setSpeechState('Stopped');settleNarration(true);return;
   }
-  const fail=(message:string)=>{if(epoch===speech.current.epoch){endConversation();setError(message);}};
+  const fail=(message:string)=>{
+   if(epoch!==speech.current.epoch||!voice.current.active)return;
+   if(speech.current.timer)clearTimeout(speech.current.timer);speech.current.timer=null;
+   speech.current.waiting=true;edgeSpeaking.current=false;voicePlayer.pause();Speech.stop();setSpeechState('Paused');
+   setVoiceIssue(language==='Urdu'?'آواز ابھی نہیں آ رہی۔ آپ کا جواب محفوظ ہے۔ اسی جگہ سے دوبارہ کوشش کریں، یا لکھا ہوا جواب پڑھتے ہوئے خاکہ مکمل کریں۔':`Voice is unavailable. Your answer is kept. Retry this step, or continue with text. (${message})`);
+  };
   speech.current.timer=setTimeout(()=>fail('Voice playback timed out. Replay the lesson or ask again.'),240000);
   try{
-   if(speech.current.language==='ur'){
+   if(speech.current.language==='ur'||englishCloud.current){
     setSpeechState('Preparing voice');
-    const audio=await api('/api/v1/speech/synthesize',{text:sentence},speech.current.abort?.signal);
+    const audio=await voiceClip(sentence);
     if(epoch!==speech.current.epoch||!voice.current.active)return;
     edgeSpeaking.current=true;voicePlayer.replace({uri:base+audio.audio_url});voicePlayer.play();setSpeechState('Playing');
    }else{
     setSpeechState('Playing');
-    Speech.speak(sentence,{language:speech.current.language,onDone:()=>{if(epoch===speech.current.epoch){speech.current.index++;speakNext(epoch);}},onError:()=>fail('Speech playback failed. Check your device voice settings.')});
+    Speech.speak(sentence,{language:speech.current.language,onDone:()=>{if(epoch===speech.current.epoch&&!speech.current.waiting&&!englishCloud.current){speech.current.index++;speakNext(epoch);}},onError:()=>{if(epoch===speech.current.epoch){englishCloud.current=true;speakNext(epoch);}}});
    }
   }catch(error){fail((error as Error).message);}
  }
+ function voiceClip(text:string,consume=true){
+  const responseLanguage=language==='Urdu'?'Urdu':'English';
+  return preparedAudio.current.get(base+'\n'+responseLanguage+'\n'+text,signal=>retryVoice(()=>requestServer(base,'/api/v1/speech/synthesize',{text,language:responseLanguage},signal),signal),consume);
+ }
+ function prepareStep(workflow:WorkflowData,index:number){
+  if((language!=='Urdu'&&!englishCloud.current)||voiceTextOnly.current)return;
+  const step=workflow.steps[index];if(!step)return;
+  const text=narrationChunks(step.explanation??`${step.label}. ${step.detail}`)[0];
+  if(text)voiceClip(text,false).catch(()=>{});
+ }
+ async function hasDeviceEnglish(){
+  if(deviceEnglish.current!==null)return deviceEnglish.current;
+  const available=await new Promise<boolean>(resolve=>{
+   const timer=setTimeout(()=>resolve(false),1200);
+   Speech.getAvailableVoicesAsync().then(voices=>{clearTimeout(timer);resolve(voices.some(v=>v.language.toLowerCase().startsWith('en')));}).catch(()=>{clearTimeout(timer);resolve(false);});
+  });deviceEnglish.current=available;return available;
+ }
  async function narrate(text:string):Promise<boolean>{
+  if(voiceTextOnly.current)return true;
   const stopping=stopNarration(),epoch=speech.current.epoch;
   await stopping;if(epoch!==speech.current.epoch||!voice.current.active)return false;
   speech.current.sentences=narrationChunks(text);speech.current.index=0;speech.current.language=language==='Urdu'?'ur':'en';speech.current.abort=new AbortController();
@@ -191,6 +269,7 @@ export default function App() {
  async function resumeListening(session:number){
   if(session!==lessonEpoch.current||!voice.current.active)return;
   setLessonActive(false);
+  if(playbackOnly.current){voice.current.active=false;setVoiceActive(false);setVoicePhase('Ready');playbackOnly.current=false;return;}
   try{
    if(recorder.isRecording)await recorder.stop();
    if(session!==lessonEpoch.current||!voice.current.active)return;
@@ -198,28 +277,44 @@ export default function App() {
   }catch{if(session===lessonEpoch.current){endConversation();setError('Could not restart listening. Tap to talk again.');}}
  }
  async function speakAnswer(text:string,workflow?:WorkflowData|null){
+  voiceTextOnly.current=false;setTextLesson(false);
   stopLesson();const session=lessonEpoch.current,conversationEpoch=voice.current.epoch;
   if(language!=='Urdu'){
-   const voices=await Speech.getAvailableVoicesAsync();
+   englishCloud.current=!await hasDeviceEnglish();
    if(session!==lessonEpoch.current||!voice.current.active)return;
-   if(!voices.some(v=>v.language.toLowerCase().startsWith('en'))){endConversation();setError('Install an English device voice to hear replies.');return;}
   }
   if(!voice.current.active||conversationEpoch!==voice.current.epoch||session!==lessonEpoch.current)return;
   await startListening('Speaking');
   if(!voice.current.active||conversationEpoch!==voice.current.epoch||session!==lessonEpoch.current)return;
-  if(workflow){setLessonSession(session);setLessonActive(true);return;}
+  if(workflow){
+   prepareStep(workflow,0);
+   if(workflow.complete_sections){const intro=lessonIntroduction(text);if(intro&&!await narrate(intro))return;}
+   if(session!==lessonEpoch.current||!voice.current.active)return;
+   setLessonSession(session);setLessonActive(true);return;
+  }
   if(await narrate(text))await resumeListening(session);
+ }
+ function retryFailedVoice(){
+  if(!speech.current.waiting||!voice.current.active)return;
+  speech.current.waiting=false;setVoiceIssue('');speakNext(speech.current.epoch);
+ }
+ function continueTextLesson(){
+  if(!speech.current.waiting)return;
+  voiceTextOnly.current=true;setTextLesson(true);speech.current.waiting=false;setVoiceIssue('');
+  speech.current.index=speech.current.sentences.length;speakNext(speech.current.epoch);
  }
  async function explainStep(workflow:WorkflowData,index:number,session:number){
   if(session!==lessonEpoch.current||!voice.current.active)return false;
   const step=workflow.steps[index];
-  const okay=await narrate(`${step.label}. ${step.detail}`);
+  prepareStep(workflow,index+1);
+  const okay=await narrate(step.explanation??`${step.label}. ${step.detail}`);
   return okay&&session===lessonEpoch.current&&voice.current.active;
  }
- async function completeLesson(text:string,session:number){
+ async function completeLesson(text:string,session:number,workflow?:WorkflowData){
   if(session!==lessonEpoch.current||!voice.current.active)return;
-  // The whole drawing stays visible while the complete textbook answer is narrated.
-  if(await narrate(text))await resumeListening(session);
+  // When all numbered paragraphs were spoken verbatim, do not repeat the whole answer.
+  const closing=workflow?.complete_sections?(language==='Urdu'?'پورا خاکہ تیار ہے۔ آپ کسی حصے پر دباکر اسے بڑا دیکھ سکتے ہیں۔':'The full diagram is ready. Tap any step to inspect it.'):text;
+  if(await narrate(closing))await resumeListening(session);
  }
  async function replayLesson(){
   const latest=answers[answers.length-1]?.result;if(!latest?.workflow)return;
@@ -228,7 +323,7 @@ export default function App() {
   const requestEpoch=voice.current.epoch;
   try{
    if(recorder.isRecording)await recorder.stop();setRecording(false);
-   const permission=await AudioModule.requestRecordingPermissionsAsync();
+   const permission=recordedDemo.current?{granted:true}:await AudioModule.requestRecordingPermissionsAsync();
    if(requestEpoch!==voice.current.epoch)return;
    if(!permission.granted){endConversation();setError('Allow microphone access to replay with voice and interruption.');return;}
    voice.current.active=true;setVoiceActive(true);setError('');await speakAnswer(latest.answer,latest.workflow);
@@ -237,26 +332,75 @@ export default function App() {
  }
  async function interruptReply(){
   if(!voice.current.active||voice.current.processing)return;
+  if(playbackOnly.current){endConversation();return;}
   stopLesson();await Speech.stop();
   try{if(recorder.isRecording)await recorder.stop();setRecording(false);voice.current.monitor=false;await startListening();}
   catch{endConversation();setError('Tap to talk again.');}
  }
+ async function readTextAloud(text:string){
+  micWanted.current=false;setMicEnabled(false);
+  stopLesson();voice.current.abort?.abort();voice.current.epoch++;voice.current.processing=false;
+  const requestEpoch=voice.current.epoch;playbackOnly.current=true;voiceTextOnly.current=false;setTextLesson(false);
+  try{
+   if(recorder.isRecording)await recorder.stop();if(requestEpoch!==voice.current.epoch)return;
+   setRecording(false);await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});
+   if(language!=='Urdu')englishCloud.current=!await hasDeviceEnglish();
+   if(requestEpoch!==voice.current.epoch)return;
+   voice.current.active=true;setVoiceActive(true);setVoicePhase('Speaking');setError('');
+   const session=lessonEpoch.current;if(await narrate(text))await resumeListening(session);
+  }catch(error){if(requestEpoch===voice.current.epoch){endConversation();setError((error as Error).message);}}
+ }
+ async function askRecordedDemo(){
+  if(!book||busy)return;
+  endConversation();recordedDemo.current=true;voice.current.active=true;voice.current.epoch++;setVoiceActive(true);
+  voice.current.processing=true;voice.current.abort=new AbortController();const signal=voice.current.abort.signal,epoch=voice.current.epoch,context=contextEpoch.current;
+  const valid=()=>voice.current.active&&epoch===voice.current.epoch&&context===contextEpoch.current;
+  try{
+   setError('');setVoicePhase('Understanding');setBusy(true);
+   let uri=base+'/api/v1/speech/demo-question';
+   if(Platform.OS!=='web'){
+    if(!FileSystem.cacheDirectory)throw new Error('Audio cache is unavailable.');
+    const download=await FileSystem.downloadAsync(uri,FileSystem.cacheDirectory+'tutor-demo-question.mp3');
+    if(download.status!==200)throw new Error('Could not download the sample question. Restart your backend.');
+    uri=download.uri;
+   }
+   if(!valid())return;
+   await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});
+   // Play the exact prerecorded question before sending its real audio to transcription.
+   speech.current.sentences=[];speech.current.index=0;
+   const heard=new Promise<boolean>(resolve=>{speech.current.resolve=resolve;});
+   speech.current.timer=setTimeout(()=>{settleNarration(false);},30000);
+   edgeSpeaking.current=true;voicePlayer.replace({uri});voicePlayer.play();
+   if(!await heard){if(valid())throw new Error('Sample question audio did not finish. Try again.');return;}
+   if(!valid())return;
+   const question=await transcribeAudio(base,uri,'ur',0,signal);if(!valid())return;
+   setVoicePhase('Thinking');
+   const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:[]},signal);
+   if(!valid())return;
+   if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
+   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);voice.current.processing=false;setAiLabel('Groq AI Connected');
+   await speakAnswer(result.answer,result.workflow);
+  }catch(error){if(valid()){endConversation();setError((error as Error).message);}}
+  finally{voice.current.processing=false;setBusy(false);}
+ }
  const currentWorkflow=answers.length?answers[answers.length-1].result.workflow:null;
  const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current};
- return <SafeAreaView style={[s.root,screen==='welcome'&&{backgroundColor:'#f6f5f0'}]}><StatusBar style="dark"/><ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
+ return <SafeAreaView style={[s.root,screen==='welcome'&&{backgroundColor:'#f6f5f0'},Platform.OS==='web'&&{width:'100%',maxWidth:520,alignSelf:'center'}]}><StatusBar style="dark"/><ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
   {screen!=='welcome'&&<>  <View style={s.top}><Text style={s.brand}>TEXTBOOK / TUTOR</Text><Button title="Settings" onPress={openSettings}/></View>
   <Text accessibilityLiveRegion="polite" style={s.muted}>{aiLabel}</Text>
   <Text style={s.heading}>{screen==='chat'?'Let’s learn together':screen==='chapter'?'Your study space':screen==='grade'?'Choose your class':screen==='subject'?'Explore subjects':screen==='book'?'Your textbooks':'Settings'}</Text>
 </>}
   {!!grade && screen!=='welcome' && <Text style={s.muted}>Class {grade} · {subject} {chapter?`· Chapter ${chapter.id}`:book?'· Whole book':''}</Text>}
   {screen==='welcome'&&<Home base={base} ready={storageReady} onSettings={openSettings} onStart={()=>setScreen('grade')} onSubject={(chosen,level)=>{setGrade(level);setSubject(chosen);setBook(undefined);setChapter(undefined);setError('');setScreen('book');}}/>}
-  {screen==='settings' && <><View style={s.card}><Text style={s.question}>Tutor language</Text><Text style={s.muted}>Choose how your tutor replies. Saved on this phone.</Text>{['English','Urdu','Roman Urdu'].map(l=><Pressable key={l} accessibilityRole="radio" accessibilityState={{checked:language===l}} accessibilityLabel={l} style={[s.languageOption,language===l&&s.languageSelected]} onPress={async()=>{setLanguage(l);try{await AsyncStorage.setItem('tutor.language.v1',l);}catch{setError('Could not save language preference.');}}}><Text style={s.body}>{l}</Text><Text style={s.question}>{language===l?'✓':'○'}</Text></Pressable>)}</View><Text style={s.body}>Server Connection Settings</Text><Text style={s.muted}>Start start_server.bat on your laptop, then enter its displayed URL. Use the same trusted Wi-Fi.</Text><TextInput accessibilityLabel="Server URL" placeholder="http://192.168.1.5:8000" style={s.input} value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url"/><Text accessibilityLiveRegion="polite" style={s.muted}>{connection}</Text><Button title="Test connection and save" disabled={busy} onPress={connectServer}/><Button title="Reconnect saved server" disabled={busy||!base} onPress={async()=>{setBusy(true);setError('');try{const health=await api('/health');if(health.status!=='ok')throw new Error('Unexpected health response');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}/><Text style={s.muted}>The address is stored only on this device. Transcription sends recorded audio through your laptop to Groq. Device speech output requires an installed compatible voice.</Text></>}
+  {screen==='settings' && <><View style={s.card}><Text style={s.question}>Tutor language</Text><Text style={s.muted}>Choose how your tutor replies. Saved on this phone.</Text>{['English','Urdu','Roman Urdu'].map(l=><Pressable key={l} accessibilityRole="radio" accessibilityState={{checked:language===l}} accessibilityLabel={l} style={[s.languageOption,language===l&&s.languageSelected]} onPress={()=>chooseLanguage(l)}><Text style={s.body}>{l}</Text><Text style={s.question}>{language===l?'✓':'○'}</Text></Pressable>)}</View><Text style={s.body}>Server Connection Settings</Text><Text style={s.muted}>Start start_server.bat on your laptop, then enter its displayed URL. Use the same trusted Wi-Fi.</Text><TextInput accessibilityLabel="Server URL" placeholder="http://192.168.1.5:8000" style={s.input} value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url"/><Text accessibilityLiveRegion="polite" style={s.muted}>{connection}</Text><Button title="Test connection and save" disabled={busy} onPress={connectServer}/><Button title="Reconnect saved server" disabled={busy||!base} onPress={async()=>{setBusy(true);setError('');try{const health=await api('/health');if(health.status!=='ok')throw new Error('Unexpected health response');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}/><Text style={s.muted}>The address is stored only on this device. Transcription sends recorded audio through your laptop to Groq. Device speech output requires an installed compatible voice.</Text></>}
   {busy && <ActivityIndicator accessibilityLabel="Loading"/>}
+  {!!voiceIssue&&<View style={s.card}><Text accessibilityRole="alert" style={s.body}>{voiceIssue}</Text><Button title={language==='Urdu'?'آواز دوبارہ چلائیں':'Retry voice'} onPress={retryFailedVoice}/><Button title={language==='Urdu'?'ابھی لکھا ہوا جواب پڑھیں':'Continue without voice'} onPress={continueTextLesson}/></View>}
+  {textLesson&&<Text style={s.muted}>{language==='Urdu'?'ابھی لکھا ہوا جواب اور پورا خاکہ دیکھیں۔ دوبارہ چلانے پر آواز کی پھر کوشش ہوگی۔':'Showing the full answer and drawing. Replay to try voice again.'}</Text>}
   {!!error && <View style={s.card}><Text accessibilityRole="alert" style={s.error}>{error}</Text><Button title="Server settings" onPress={()=>{setError('');setScreen('settings');}}/></View>}
   {screen==='chapter'&&<View style={s.studyCard}><Text style={s.voiceEyebrow}>THE WHOLE TEXTBOOK</Text><Text style={s.voiceTitle}>A question can come from anywhere.</Text><Text style={s.voiceHint}>Talk about any topic in {subject}. Your tutor searches this book and shows the source page.</Text><Button title="Talk about the whole book" disabled={!book?.chunk_count} onPress={()=>{setChapter(undefined);setAnswers([]);setScreen('chat');}}/></View>}
   {screen==='chapter'&&<Text style={s.question}>Or focus on a chapter</Text>}
   {['grade','subject','book','chapter'].includes(screen) && <>{items.map(item=>{
-   const label=typeof item==='object'?('page_start' in item?`Chapter ${item.id} · PDF pp. ${item.page_start}–${item.page_end}`:'title' in item?`${item.title.replace(/\.pdf$/i,'')} · ${item.chunk_count ? 'Ready to talk' : 'Preparing textbook'}`:'Unavailable item'):String(item);
+   const label=typeof item==='object'?('page_start' in item?`Chapter ${item.id}${item.chapter_title?' · '+item.chapter_title:''} · PDF pp. ${item.page_start}–${item.page_end}`:'title' in item?`${item.title.replace(/\.pdf$/i,'')} · ${item.chunk_count ? 'Ready to talk' : 'Preparing textbook'}`:'Unavailable item'):String(item);
    return <View style={s.card} key={typeof item==='object'?item.id:item}><Button title={label} disabled={screen==='book'&&typeof item==='object'&&'title' in item&&!item.chunk_count} onPress={()=>{
     setError('');if(screen==='grade'){setGrade(item as number);setSubject('');setBook(undefined);setChapter(undefined);setScreen('subject');}
     if(screen==='subject'){setSubject(item as string);setBook(undefined);setChapter(undefined);setScreen('book');}
@@ -266,7 +410,7 @@ export default function App() {
   })}{!busy&&!error&&!items.length&&<Text style={s.body}>No indexed content yet. Ask the maintainer to run ingestion.</Text>}</>}
   {screen==='chat'&&<>
 
-   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession)} onReplay={replayLesson}/></>}
+   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{speechState==='Preparing voice'?(language==='Urdu'?'آواز تیار ہو رہی ہے…':'Preparing voice…'):voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} narrationPlaying={speechState==='Playing'&&((language==='Urdu'||englishCloud.current)?voicePlayback.playing:true)} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession,currentWorkflow)} onReplay={replayLesson} onReadStep={index=>readTextAloud(currentWorkflow.steps[index].explanation??currentWorkflow.steps[index].detail)}/></>}
    {!currentWorkflow&&<View style={s.voicePanel}>
     <Text style={s.voiceEyebrow}>YOUR VOICE CLASSROOM</Text>
     <Text accessibilityLiveRegion="polite" style={s.voiceTitle}>{voicePhase==='Ready'?'Ask anything from your book':voicePhase==='Listening'?'I’m listening…':voicePhase==='Understanding'?'Understanding your question…':voicePhase==='Thinking'?'Finding your textbook answer…':'Speaking · you can interrupt'}</Text>
@@ -275,12 +419,14 @@ export default function App() {
     <View style={s.wave}>{[14,26,38,20,46,30,18].map((height,i)=><View key={i} style={[s.waveBar,{height:voiceActive?height:8}]}/>)}</View>
    </View>}
    <View style={s.responseActions}><Pressable accessibilityRole="button" accessibilityLabel={showText?'Hide response text':'Show response text'} onPress={()=>setShowText(x=>!x)} style={s.textToggle}><Text style={s.actionText}>{showText?'Hide text':'Text response'}</Text></Pressable>{voicePhase==='Speaking'&&<Pressable accessibilityRole="button" onPress={interruptReply} style={s.textToggle}><Text style={s.actionText}>Interrupt reply</Text></Pressable>}</View>
-   {showText&&<View style={s.card}><Text style={s.question}>Conversation</Text>{answers.length?answers.slice(-3).map((a,i)=><View key={i} style={{gap:8}}><Text style={s.question}>{a.question}</Text><Text selectable style={s.body}>{a.result.answer}</Text></View>):<Text style={s.muted}>Your question and the tutor’s answer will appear here.</Text>}</View>}
+   <Button title="Demo: prerecorded question" disabled={busy||voiceActive} onPress={askRecordedDemo}/>
+   {recordedDemo.current&&<Text style={s.muted}>Demo input: prerecorded Urdu audio. Transcription, textbook answer, drawing and voice are live. Microphone interruption is not tested in this mode.</Text>}
+   {showText&&<View style={s.card}><Text style={s.question}>Conversation</Text>{answers.length>0&&<Button title={language==='Urdu'?'پورا جواب سنیں':'Read full answer'} disabled={busy} onPress={()=>readTextAloud(answers[answers.length-1].result.answer)}/>}{answers.length?answers.slice(-3).map((a,i)=><View key={i} style={{gap:8}}><Text style={s.question}>{a.question}</Text><Text selectable style={[s.body,language==='Urdu'&&{textAlign:'right',writingDirection:'rtl'}]}>{plainText(a.result.answer)}</Text></View>):<Text style={s.muted}>Your question and the tutor’s answer will appear here.</Text>}</View>}
    <Text style={s.muted}>Audio is sent through your laptop to Groq. Tap End conversation to stop the microphone.</Text>
    {answers.length>0&&<View style={s.card}><Text style={s.question}>Last answer · textbook sources</Text>{answers[answers.length-1].result.citations.map(c=><View key={c.id}><Text style={s.muted}>{c.title} · PDF page {c.page}</Text><Button title="Open source page" onPress={()=>Linking.openURL(c.source_url.startsWith('/')?base+c.source_url:c.source_url).catch(()=>setError('Cannot open source'))}/></View>)}</View>}
 
   </>}
   {screen!=='welcome'&&<Button title="Back" onPress={()=>{setError('');setScreen(previous[screen]);}}/>}
- </ScrollView></SafeAreaView>;
+ </ScrollView>{screen==='chat'&&<Pressable accessibilityRole="button" accessibilityLabel={micEnabled?'Turn microphone off':'Turn microphone on'} accessibilityState={{disabled:micSwitching}} disabled={micSwitching} onPress={toggleMicrophone} style={{position:'absolute',right:18,bottom:18,paddingHorizontal:22,paddingVertical:14,borderRadius:24,backgroundColor:micEnabled?'#bcebd6':'#dae7f5',borderWidth:1,borderColor:'#7fae9d',elevation:5}}><Text style={{color:'#153d58',fontWeight:'800',fontSize:16}}>{language==='Urdu'?(micEnabled?'● مائیک چالو':'○ مائیک بند'):(micEnabled?'● Mic on':'○ Mic off')}</Text></Pressable>}</SafeAreaView>;
 }
-const s=StyleSheet.create({responseActions:{flexDirection:'row',gap:12},textToggle:{flex:1,backgroundColor:'white',borderRadius:16,padding:16,borderWidth:1,borderColor:'#cee1e9'},action:{backgroundColor:'#e4f0f5',borderRadius:16,paddingVertical:15,paddingHorizontal:18,minHeight:50,justifyContent:'center',borderWidth:1,borderColor:'#cee1e9'},actionText:{color:'#153d58',fontSize:16,fontWeight:'700',textAlign:'center'},actionDisabled:{backgroundColor:'#edf0f2',borderColor:'#e3e7ea'},actionTextDisabled:{color:'#88949e'},actionPressed:{opacity:0.7},languageOption:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:16,borderRadius:14,borderWidth:1,borderColor:'#dde7ee'},languageSelected:{backgroundColor:'#e5f7f0',borderColor:'#48ad8e'},studyCard:{backgroundColor:'#102d50',borderRadius:24,padding:24,gap:18},voicePanel:{backgroundColor:'#102d50',borderRadius:28,padding:28,alignItems:'center',gap:24},voiceEyebrow:{color:'#82d9ce',fontSize:11,fontWeight:'800',letterSpacing:2},voiceTitle:{color:'white',fontSize:25,lineHeight:34,fontWeight:'700',textAlign:'center'},mic:{width:172,height:172,borderRadius:86,backgroundColor:'#64e0c1',alignItems:'center',justifyContent:'center',gap:8,borderWidth:8,borderColor:'#244e68'},micActive:{backgroundColor:'#ffbda7'},micIcon:{fontSize:40,color:'#102d50'},micText:{fontSize:14,fontWeight:'800',color:'#102d50'},voiceHint:{color:'#c4d5e8',textAlign:'center',fontSize:15,lineHeight:23},wave:{flexDirection:'row',alignItems:'center',gap:6,height:48},waveBar:{width:5,borderRadius:4,backgroundColor:'#64e0c1'},root:{flex:1,backgroundColor:'#eef3fa'},content:{padding:24,gap:18,paddingBottom:60},top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},brand:{fontSize:12,fontWeight:'800',color:'#166659'},heading:{fontSize:32,lineHeight:39,fontWeight:'700',color:'#163b35'},body:{fontSize:16,lineHeight:25,color:'#253f3b'},muted:{color:'#536d67',fontSize:14,lineHeight:22},card:{backgroundColor:'white',borderRadius:18,padding:18,gap:12},input:{backgroundColor:'white',borderWidth:1,borderColor:'#87aaa0',borderRadius:12,padding:16,fontSize:17,minHeight:58},question:{fontSize:18,fontWeight:'700',color:'#166659'},error:{color:'#a72c2c'}});
+const s=StyleSheet.create({responseActions:{flexDirection:'row',gap:12},textToggle:{flex:1,backgroundColor:'white',borderRadius:16,padding:16,borderWidth:1,borderColor:'#cee1e9'},action:{backgroundColor:'#e4f0f5',borderRadius:16,paddingVertical:15,paddingHorizontal:18,minHeight:50,justifyContent:'center',borderWidth:1,borderColor:'#cee1e9'},actionText:{color:'#153d58',fontSize:16,fontWeight:'700',textAlign:'center'},actionDisabled:{backgroundColor:'#edf0f2',borderColor:'#e3e7ea'},actionTextDisabled:{color:'#88949e'},actionPressed:{opacity:0.7},languageOption:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:16,borderRadius:14,borderWidth:1,borderColor:'#dde7ee'},languageSelected:{backgroundColor:'#e5f7f0',borderColor:'#48ad8e'},studyCard:{backgroundColor:'#102d50',borderRadius:24,padding:24,gap:18},voicePanel:{backgroundColor:'#102d50',borderRadius:28,padding:28,alignItems:'center',gap:24},voiceEyebrow:{color:'#82d9ce',fontSize:11,fontWeight:'800',letterSpacing:2},voiceTitle:{color:'white',fontSize:25,lineHeight:34,fontWeight:'700',textAlign:'center'},mic:{width:172,height:172,borderRadius:86,backgroundColor:'#64e0c1',alignItems:'center',justifyContent:'center',gap:8,borderWidth:8,borderColor:'#244e68'},micActive:{backgroundColor:'#ffbda7'},micIcon:{fontSize:40,color:'#102d50'},micText:{fontSize:14,fontWeight:'800',color:'#102d50'},voiceHint:{color:'#c4d5e8',textAlign:'center',fontSize:15,lineHeight:23},wave:{flexDirection:'row',alignItems:'center',gap:6,height:48},waveBar:{width:5,borderRadius:4,backgroundColor:'#64e0c1'},root:{flex:1,backgroundColor:'#eef3fa'},content:{padding:24,gap:18,paddingBottom:140},top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},brand:{fontSize:12,fontWeight:'800',color:'#166659'},heading:{fontSize:32,lineHeight:39,fontWeight:'700',color:'#163b35'},body:{fontSize:16,lineHeight:25,color:'#253f3b'},muted:{color:'#536d67',fontSize:14,lineHeight:22},card:{backgroundColor:'white',borderRadius:18,padding:18,gap:12},input:{backgroundColor:'white',borderWidth:1,borderColor:'#87aaa0',borderRadius:12,padding:16,fontSize:17,minHeight:58},question:{fontSize:18,fontWeight:'700',color:'#166659'},error:{color:'#a72c2c'}});

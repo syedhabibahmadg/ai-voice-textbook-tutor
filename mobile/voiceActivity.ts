@@ -16,7 +16,7 @@ export function voiceActivity(state:VoiceActivity, level:number|undefined, now:n
     return 'interrupt';
   }
   if((level??-160)>-38){state.heard=true;state.lastSound=now;}
-  if((state.heard&&now-state.lastSound>1000)||now-state.utteranceAt>30000)return 'submit';
+  if((state.heard&&now-state.lastSound>800)||now-state.utteranceAt>30000)return 'submit';
   if(!state.heard&&now-state.started>10000)return 'timeout';
   return 'none';
 }

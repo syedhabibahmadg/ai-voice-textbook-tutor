@@ -10,6 +10,7 @@ def test_urdu_voice_retries_transient_disconnect_without_returning_partial_audio
     class Voice:
         def __init__(self,text,voice,rate):
             assert voice=='ur-PK-AsadNeural'
+            assert rate=='+10%'
             attempts.append(text)
         async def stream(self):
             if len(attempts)==1:

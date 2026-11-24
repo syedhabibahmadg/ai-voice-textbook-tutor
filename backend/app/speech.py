@@ -66,23 +66,31 @@ def transcribe(file: UploadFile=File(...), language: str=Form('auto'), start_sec
         GATE.release()
 
 from pydantic import BaseModel, Field
-from fastapi.responses import Response
+from fastapi.responses import Response, FileResponse
 import asyncio
 import hashlib
 import time
 
 class Synthesis(BaseModel):
     text: str=Field(min_length=1,max_length=6000)
+    language: str=Field(default='Urdu',pattern='^(Urdu|English|Roman Urdu)$')
 
 _AUDIO={}
 _TTS_GATE=asyncio.Semaphore(2)
+URDU_RATE='+10%'
 
-async def render_urdu(text:str):
+@router.get('/demo-question')
+def demo_question():
+    path=Path(__file__).resolve().parents[1]/'assets'/'demo-question.mp3'
+    if not path.is_file():raise HTTPException(404,'Sample question is not installed on this server.')
+    return FileResponse(path,media_type='audio/mpeg',headers={'Cache-Control':'public, max-age=3600'})
+
+async def render_urdu(text:str,voice='ur-PK-AsadNeural',rate=URDU_RATE):
     import edge_tts
     for attempt in range(3):
         try:
             result=bytearray()
-            async for part in edge_tts.Communicate(text,'ur-PK-AsadNeural',rate='-5%').stream():
+            async for part in edge_tts.Communicate(text,voice,rate=rate).stream():
                 if part['type']=='audio':result.extend(part['data'])
             if not result:raise ValueError('No audio')
             return bytes(result)
@@ -92,7 +100,9 @@ async def render_urdu(text:str):
 
 @router.post('/synthesize')
 async def synthesize(q:Synthesis):
-    key=hashlib.sha256(q.text.encode()).hexdigest()
+    voice='ur-PK-AsadNeural' if q.language=='Urdu' else 'en-US-GuyNeural'
+    rate=URDU_RATE if q.language=='Urdu' else '+0%'
+    key=hashlib.sha256((voice+'|'+rate+'|'+q.text).encode()).hexdigest()
     now=time.monotonic()
     for old in list(_AUDIO):
         if now-_AUDIO[old][0]>600:del _AUDIO[old]
@@ -101,11 +111,11 @@ async def synthesize(q:Synthesis):
             async with _TTS_GATE:
                 # Transient voice-provider disconnects should not abort an entire lesson.
                 # Keep the total render budget below the mobile request's 20-second timeout.
-                audio=await asyncio.wait_for(render_urdu(q.text),timeout=18)
+                audio=await asyncio.wait_for(render_urdu(q.text,voice,rate),timeout=18)
             if len(_AUDIO)>=24:_AUDIO.pop(next(iter(_AUDIO)))
             _AUDIO[key]=(now,audio)
-        except Exception:raise HTTPException(503,'Urdu voice service unavailable. Retry; the text answer is available.')
-    return {'audio_url':'/api/v1/speech/audio/'+key,'voice':'ur-PK-AsadNeural'}
+        except Exception:raise HTTPException(503,'Voice service unavailable. Retry; the text answer is available.')
+    return {'audio_url':'/api/v1/speech/audio/'+key,'voice':voice,'rate':rate}
 
 @router.get('/audio/{key}')
 def voice_audio(key:str):
