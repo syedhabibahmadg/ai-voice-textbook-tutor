@@ -19,6 +19,7 @@ export default function DiagramFullscreen({visible,data,drawing,drawingWidth,urd
     const inset=node.visual!=='none'?8:node.shape==='decision'?node.width*.22:node.shape==='concept'||node.shape==='terminal'?node.width*.13:20;
     return <Pressable key={i} accessibilityRole="button" accessibilityLabel={data.steps[i].label} onPress={()=>onSelect(i)} style={{position:'absolute',left:left+(node.x+inset)*scale,top:top+(node.y+node.labelTop)*scale,width:(node.width-2*inset)*scale,height:node.labelHeight*scale,justifyContent:'center'}}><Text numberOfLines={3} style={{fontSize:16*scale,lineHeight:23*scale,fontWeight:'700',color:'#204c3c',textAlign:urdu?'right':'center',writingDirection:urdu?'rtl':'ltr'}}>{i+1}. {data.steps[i].label}</Text></Pressable>;
    })}
+   {drawing.nodes.map((node,i)=>data.steps[i].formula?<Text key={'formula-'+i} style={{position:'absolute',left:left+(node.x+12)*scale,top:top+(node.y+node.formulaTop)*scale,width:(node.width-24)*scale,height:85*scale,fontSize:19*scale,lineHeight:25*scale,textAlign:'center',color:'#195a88',fontWeight:'700',writingDirection:'ltr'}} numberOfLines={3}>{data.steps[i].formula}</Text>:null)}
   </View>
  </SafeAreaView></Modal>;
 }

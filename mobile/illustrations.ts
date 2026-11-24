@@ -1,5 +1,6 @@
+import {subjectIllustration} from './subjectIllustrations';
 import type {Point} from './drawing';
-export type Visual='none'|'computer'|'apple'|'atom'|'cell'|'plant'|'circuit'|'book'|'bulb'|'requirements'|'analysis'|'blueprint'|'code'|'testing'|'deployment'|'maintenance'|'database'|'network'|'leaf'|'seed';
+export type Visual='none'|'computer'|'apple'|'atom'|'cell'|'plant'|'circuit'|'book'|'bulb'|'requirements'|'analysis'|'blueprint'|'code'|'testing'|'deployment'|'maintenance'|'database'|'network'|'leaf'|'seed'|'dna'|'mitosis'|'heart'|'neuron'|'photosynthesis'|'respiration'|'molecule'|'bond'|'reaction'|'beaker'|'periodic'|'force'|'motion'|'wave'|'lens'|'magnet'|'energy'|'triangle'|'fraction'|'numberline'|'sentence'|'story'|'comparison'|'light_reaction'|'calvin_cycle'|'covalent_share'|'ionic_transfer'|'polar_bond';
 export type Ink={points:Point[];fill?:string;color?:string};
 const p=(x:number,y:number)=>({x,y});
 const polygon=(points:number[][],fill?:string,color?:string):Ink=>({points:[...points,points[0]].map(([x,y])=>p(x,y)),fill,color});
@@ -35,6 +36,6 @@ export function illustration(kind:Visual):Ink[]{
   case 'circuit':return [line([[10,50],[10,15],[90,15],[90,85],[10,85],[10,60]],'#447daa'),line([[3,50],[17,50]],'#d29b3c'),line([[6,60],[14,60]],'#d29b3c'),line([[36,15],[40,7],[45,23],[50,7],[55,23],[60,7],[65,15]],'#c67d35'),oval(90,50,11,11,'#f4dc8c','#d29b3c')];
   case 'book':return [polygon([[8,20],[42,16],[50,24],[50,86],[42,78],[8,84]],'#eef4ff','#5386be'),polygon([[50,24],[58,16],[92,20],[92,84],[58,78],[50,86]],'#d9f1e8','#4f9c86'),line([[18,34],[39,31]],'#5386be'),line([[18,46],[39,43]],'#5386be'),line([[61,31],[82,34]],'#4f9c86'),line([[61,43],[82,46]],'#4f9c86')];
   case 'bulb':return [oval(50,37,28,29,'#ffe49b','#c89d3d'),line([[31,59],[38,77],[62,77],[69,59]],'#c89d3d'),line([[38,85],[62,85]],'#4e6475'),line([[42,93],[58,93]],'#4e6475'),line([[50,2],[50,0]],'#dcaf50'),line([[10,20],[3,15]],'#dcaf50'),line([[90,20],[97,15]],'#dcaf50')];
-  default:return [];
+  default:return subjectIllustration(kind);
  }
 }

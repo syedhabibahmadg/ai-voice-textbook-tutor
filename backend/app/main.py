@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from .catalog import books, search
 from rag.ingest import connect
 from .providers import generate, retrieval_terms, status as ai_status
+from .math_solver import router as math_router, solve as solve_math
 from .speech import router as speech_router
 import os
 import re
@@ -18,6 +19,7 @@ app = FastAPI(
 )
 app.add_middleware(CORSMiddleware, allow_origins=['http://localhost:8081'], allow_methods=['GET', 'POST'], allow_headers=['Content-Type'])
 app.include_router(speech_router)
+app.include_router(math_router)
 
 @app.get('/api/v1/grades')
 def grades():
@@ -75,6 +77,14 @@ def retrieve(q: Question):
 
 @app.post('/api/v1/chat')
 def chat(q: Question):
+    if q.subject.casefold() in ['math','maths','mathematics'] and len(q.query)<=180:
+        book=next((b for b in books() if b['id']==q.textbook),None)
+        if not book:raise HTTPException(404,'Textbook not found')
+        if book['grade']!=q.grade or book['subject']!=q.subject:raise HTTPException(422,'Grade/subject does not match textbook')
+        try:
+            solved=solve_math(q.query,q.language)
+            return {**solved,'grounded':False,'citations':[],'provider':'local_math','model':None,'latency_ms':0}
+        except (ValueError,SyntaxError,ZeroDivisionError,OverflowError,RecursionError):pass
     result = retrieve(q)
     passages = result['passages']
     try:

@@ -3,7 +3,7 @@ import {illustration,Visual} from './illustrations';
 export type Point={x:number;y:number};
 export type Shape='terminal'|'process'|'decision'|'input'|'document'|'concept';
 export type Stroke={points:Point[];length:number;start:number;end:number;node:number;fill?:string;color?:string};
-export type Diagram={strokes:Stroke[];nodes:Array<{x:number;y:number;width:number;height:number;reveal:number;shape:Shape;visual:Visual;labelTop:number;labelHeight:number}>;duration:number;height:number};
+export type Diagram={strokes:Stroke[];nodes:Array<{x:number;y:number;width:number;height:number;reveal:number;shape:Shape;visual:Visual;labelTop:number;labelHeight:number;formulaTop:number}>;duration:number;height:number};
 export function advanceDrawing(d:Diagram,time:number,delta:number,narrated:number){
  const next=Math.min(d.duration,time+Math.max(0,delta));
  const gate=d.nodes[narrated];
@@ -41,7 +41,7 @@ function outline(x:number,y:number,w:number,h:number,shape:Shape):Point[]{
  }
  const points=Array.from({length:49},(_,i)=>{const a=(-90+i*360/48)*Math.PI/180;return {x:x+w/2+Math.cos(a)*w/2,y:y+h/2+Math.sin(a)*h/2};});points[points.length-1]=points[0];return points;
 }
-export function diagram(width:number,count:number,flow:boolean,shapes:Array<Shape|undefined>=[],visuals:Array<Visual|undefined>=[]):Diagram{
+export function diagram(width:number,count:number,flow:boolean,shapes:Array<Shape|undefined>=[],visuals:Array<Visual|undefined>=[],formulas:Array<string|undefined>=[]):Diagram{
  const strokes:Stroke[]=[],nodes:Diagram['nodes']=[];
  const x=flow?24:49,w=width-x-24,gap=65;
  let clock=120;
@@ -52,7 +52,7 @@ export function diagram(width:number,count:number,flow:boolean,shapes:Array<Shap
  };
  let y=24,previousBottom=24,previousCenter=74;
  for(let i=0;i<count;i++){
-  const visual=visuals[i]??'none',h=visual==='none'?100:190,cx=x+w/2;
+  const visual=visuals[i]??'none',h=formulas[i]?(visual==='none'?180:280):visual==='none'?100:190,cx=x+w/2;
   if(flow&&i>0){
    add([{x:cx,y:previousBottom},{x:cx,y:y-8}],i);
    add([{x:cx-7,y:y-17},{x:cx,y:y-8},{x:cx+7,y:y-17}],i);
@@ -66,7 +66,7 @@ export function diagram(width:number,count:number,flow:boolean,shapes:Array<Shap
    const size=Math.min(120,w-12),ox=x+(w-size)/2,oy=y+5;
    for(const ink of illustration(visual))add(ink.points.map(p=>({x:ox+p.x*size/100,y:oy+p.y*size/100})),i,ink.fill,ink.color);
   }
-  nodes.push({x,y,width:w,height:h,reveal:clock,shape,visual,labelTop:visual==='none'?12:130,labelHeight:visual==='none'?76:54});clock+=450;
+  nodes.push({x,y,width:w,height:h,reveal:clock,shape,visual,labelTop:formulas[i]&&visual==='none'?116:visual==='none'?12:130,labelHeight:formulas[i]&&visual==='none'?52:visual==='none'?76:54,formulaTop:visual==='none'?12:192});clock+=450;
   previousBottom=y+h;previousCenter=y+h/2;y+=h+gap;
  }
  return {strokes,nodes,duration:clock,height:count?y-gap+24:48};

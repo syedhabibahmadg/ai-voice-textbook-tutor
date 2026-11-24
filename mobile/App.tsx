@@ -1,3 +1,5 @@
+import MathLab from './MathLab';
+import MathPlot,{Graph} from './MathPlot';
 import Home from './Home';
 import * as FileSystem from 'expo-file-system/legacy';
 import Workflow,{WorkflowData} from './Workflow';
@@ -18,8 +20,8 @@ function Button({title,onPress,disabled=false}:{title:string;onPress:()=>void;di
 type Book = { id: string; title: string; status: string; chunk_count?: number };
 type Chapter = { chapter_title?:string; id: string; page_start: number; page_end: number };
 type Citation = { id: string; title: string; page: number; source_url: string };
-type Answer = { workflow?:WorkflowData|null; answer: string; grounded: boolean; citations: Citation[]; provider:string; model?:string; mode:string };
-type Screen = 'welcome' | 'grade' | 'subject' | 'book' | 'chapter' | 'chat' | 'settings';
+type Answer = { graph?:Graph|null;notice?:string;workflow?:WorkflowData|null; answer: string; grounded: boolean; citations: Citation[]; provider:string; model?:string; mode:string };
+type Screen = 'welcome' | 'grade' | 'subject' | 'book' | 'chapter' | 'chat' | 'settings' | 'math';
 export default function App() {
  const [base, setBase] = useState('');
  const [serverDraft, setServerDraft] = useState('');
@@ -180,7 +182,7 @@ export default function App() {
    const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:answers.slice(-4).map(a=>a.question)},signal);
    if(!valid())return;
    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':'Textbook Search Mode');voice.current.processing=false;
+   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':result.provider==='local_math'?'Verified local calculation':'Textbook Search Mode');voice.current.processing=false;
    await speakAnswer(result.answer,result.workflow);
   }catch(e){if(valid()){endConversation();setError((e as Error).message);}}
   finally{voice.current.processing=false;setTranscribing(false);setBusy(false);}
@@ -350,6 +352,19 @@ export default function App() {
    const session=lessonEpoch.current;if(await narrate(text))await resumeListening(session);
   }catch(error){if(requestEpoch===voice.current.epoch){endConversation();setError((error as Error).message);}}
  }
+ async function mathNarration(text:string):Promise<boolean>{
+  if(voiceTextOnly.current)return true;
+  const epoch=voice.current.epoch;
+  try{
+   await setAudioModeAsync({allowsRecording:false,playsInSilentMode:true});
+   if(language!=='Urdu')englishCloud.current=!await hasDeviceEnglish();
+   if(epoch!==voice.current.epoch)return false;
+   voice.current.active=true;setVoiceActive(true);setVoicePhase('Speaking');
+   const okay=await narrate(text);
+   if(epoch===voice.current.epoch){voice.current.active=false;setVoiceActive(false);setVoicePhase('Ready');}
+   return okay;
+  }catch{return false;}
+ }
  async function askRecordedDemo(){
   if(!book||busy)return;
   endConversation();recordedDemo.current=true;voice.current.active=true;voice.current.epoch++;setVoiceActive(true);
@@ -383,15 +398,17 @@ export default function App() {
   }catch(error){if(valid()){endConversation();setError((error as Error).message);}}
   finally{voice.current.processing=false;setBusy(false);}
  }
- const currentWorkflow=answers.length?answers[answers.length-1].result.workflow:null;
- const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current};
+ const currentWorkflow=React.useMemo(()=>{const value=answers.length?answers[answers.length-1].result.workflow:null;return value?{...value,subject:value.subject??subject}:null;},[answers,subject]);
+ const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current,math:'welcome'};
  return <SafeAreaView style={[s.root,screen==='welcome'&&{backgroundColor:'#f6f5f0'},Platform.OS==='web'&&{width:'100%',maxWidth:520,alignSelf:'center'}]}><StatusBar style="dark"/><ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
   {screen!=='welcome'&&<>  <View style={s.top}><Text style={s.brand}>TEXTBOOK / TUTOR</Text><Button title="Settings" onPress={openSettings}/></View>
   <Text accessibilityLiveRegion="polite" style={s.muted}>{aiLabel}</Text>
-  <Text style={s.heading}>{screen==='chat'?'Let’s learn together':screen==='chapter'?'Your study space':screen==='grade'?'Choose your class':screen==='subject'?'Explore subjects':screen==='book'?'Your textbooks':'Settings'}</Text>
+  <Text style={s.heading}>{screen==='chat'?'Let’s learn together':screen==='chapter'?'Your study space':screen==='grade'?'Choose your class':screen==='subject'?'Explore subjects':screen==='book'?'Your textbooks':screen==='math'?(language==='Urdu'?'حساب کی عملی کلاس':'Math · solve & draw'):'Settings'}</Text>
 </>}
   {!!grade && screen!=='welcome' && <Text style={s.muted}>Class {grade} · {subject} {chapter?`· Chapter ${chapter.id}`:book?'· Whole book':''}</Text>}
   {screen==='welcome'&&<Home base={base} ready={storageReady} onSettings={openSettings} onStart={()=>setScreen('grade')} onSubject={(chosen,level)=>{setGrade(level);setSubject(chosen);setBook(undefined);setChapter(undefined);setError('');setScreen('book');}}/>}
+  {screen==='welcome'&&<Button title={language==='Urdu'?'Math · سوال حل کریں':'Math · Solve & draw'} onPress={()=>{setError('');setScreen('math');}}/>}
+  {screen==='math'&&<MathLab language={language} request={api} onNarrate={mathNarration} onStop={()=>{endConversation();voiceTextOnly.current=false;setTextLesson(false);}}/>}
   {screen==='settings' && <><View style={s.card}><Text style={s.question}>Tutor language</Text><Text style={s.muted}>Choose how your tutor replies. Saved on this phone.</Text>{['English','Urdu','Roman Urdu'].map(l=><Pressable key={l} accessibilityRole="radio" accessibilityState={{checked:language===l}} accessibilityLabel={l} style={[s.languageOption,language===l&&s.languageSelected]} onPress={()=>chooseLanguage(l)}><Text style={s.body}>{l}</Text><Text style={s.question}>{language===l?'✓':'○'}</Text></Pressable>)}</View><Text style={s.body}>Server Connection Settings</Text><Text style={s.muted}>Start start_server.bat on your laptop, then enter its displayed URL. Use the same trusted Wi-Fi.</Text><TextInput accessibilityLabel="Server URL" placeholder="http://192.168.1.5:8000" style={s.input} value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url"/><Text accessibilityLiveRegion="polite" style={s.muted}>{connection}</Text><Button title="Test connection and save" disabled={busy} onPress={connectServer}/><Button title="Reconnect saved server" disabled={busy||!base} onPress={async()=>{setBusy(true);setError('');try{const health=await api('/health');if(health.status!=='ok')throw new Error('Unexpected health response');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}/><Text style={s.muted}>The address is stored only on this device. Transcription sends recorded audio through your laptop to Groq. Device speech output requires an installed compatible voice.</Text></>}
   {busy && <ActivityIndicator accessibilityLabel="Loading"/>}
   {!!voiceIssue&&<View style={s.card}><Text accessibilityRole="alert" style={s.body}>{voiceIssue}</Text><Button title={language==='Urdu'?'آواز دوبارہ چلائیں':'Retry voice'} onPress={retryFailedVoice}/><Button title={language==='Urdu'?'ابھی لکھا ہوا جواب پڑھیں':'Continue without voice'} onPress={continueTextLesson}/></View>}
@@ -411,6 +428,7 @@ export default function App() {
   {screen==='chat'&&<>
 
    {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{speechState==='Preparing voice'?(language==='Urdu'?'آواز تیار ہو رہی ہے…':'Preparing voice…'):voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} narrationPlaying={speechState==='Playing'&&((language==='Urdu'||englishCloud.current)?voicePlayback.playing:true)} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession,currentWorkflow)} onReplay={replayLesson} onReadStep={index=>readTextAloud(currentWorkflow.steps[index].explanation??currentWorkflow.steps[index].detail)}/></>}
+   {answers.length>0&&answers[answers.length-1].result.graph&&!lessonActive&&<MathPlot graph={answers[answers.length-1].result.graph!} session={lessonSession} language={language}/>}
    {!currentWorkflow&&<View style={s.voicePanel}>
     <Text style={s.voiceEyebrow}>YOUR VOICE CLASSROOM</Text>
     <Text accessibilityLiveRegion="polite" style={s.voiceTitle}>{voicePhase==='Ready'?'Ask anything from your book':voicePhase==='Listening'?'I’m listening…':voicePhase==='Understanding'?'Understanding your question…':voicePhase==='Thinking'?'Finding your textbook answer…':'Speaking · you can interrupt'}</Text>
@@ -423,7 +441,7 @@ export default function App() {
    {recordedDemo.current&&<Text style={s.muted}>Demo input: prerecorded Urdu audio. Transcription, textbook answer, drawing and voice are live. Microphone interruption is not tested in this mode.</Text>}
    {showText&&<View style={s.card}><Text style={s.question}>Conversation</Text>{answers.length>0&&<Button title={language==='Urdu'?'پورا جواب سنیں':'Read full answer'} disabled={busy} onPress={()=>readTextAloud(answers[answers.length-1].result.answer)}/>}{answers.length?answers.slice(-3).map((a,i)=><View key={i} style={{gap:8}}><Text style={s.question}>{a.question}</Text><Text selectable style={[s.body,language==='Urdu'&&{textAlign:'right',writingDirection:'rtl'}]}>{plainText(a.result.answer)}</Text></View>):<Text style={s.muted}>Your question and the tutor’s answer will appear here.</Text>}</View>}
    <Text style={s.muted}>Audio is sent through your laptop to Groq. Tap End conversation to stop the microphone.</Text>
-   {answers.length>0&&<View style={s.card}><Text style={s.question}>Last answer · textbook sources</Text>{answers[answers.length-1].result.citations.map(c=><View key={c.id}><Text style={s.muted}>{c.title} · PDF page {c.page}</Text><Button title="Open source page" onPress={()=>Linking.openURL(c.source_url.startsWith('/')?base+c.source_url:c.source_url).catch(()=>setError('Cannot open source'))}/></View>)}</View>}
+   {answers.length>0&&<View style={s.card}><Text style={s.question}>{answers[answers.length-1].result.mode==='local_math'?(language==='Urdu'?'حساب سے نکالا ہوا جواب':'Worked calculation'):'Last answer · textbook sources'}</Text>{answers[answers.length-1].result.notice&&<Text style={s.muted}>{answers[answers.length-1].result.notice}</Text>}{answers[answers.length-1].result.citations.map(c=><View key={c.id}><Text style={s.muted}>{c.title} · PDF page {c.page}</Text><Button title="Open source page" onPress={()=>Linking.openURL(c.source_url.startsWith('/')?base+c.source_url:c.source_url).catch(()=>setError('Cannot open source'))}/></View>)}</View>}
 
   </>}
   {screen!=='welcome'&&<Button title="Back" onPress={()=>{setError('');setScreen(previous[screen]);}}/>}

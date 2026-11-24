@@ -6,7 +6,7 @@ import {plainText} from './narration';
 import DiagramFullscreen from './DiagramFullscreen';
 import type {Visual} from './illustrations';
 import {selectStepVisuals} from './visualSelection';
-export type WorkflowData={kind?:'flow'|'outline';complete_sections?:boolean;title:string;steps:Array<{label:string;detail:string;explanation?:string;source_id:string;shape?:Shape;visual?:Visual;scene?:Visual}>};
+export type WorkflowData={kind?:'flow'|'outline';complete_sections?:boolean;title:string;subject?:string;steps:Array<{label:string;detail:string;explanation?:string;source_id:string;shape?:Shape;visual?:Visual;scene?:Visual;formula?:string}>};
 type Props={data:WorkflowData;urdu?:boolean;session:number;enabled:boolean;narrationPlaying?:boolean;onStep:(index:number)=>Promise<boolean>;onComplete:()=>Promise<void>;onReplay:()=>void;onReadStep?:(index:number)=>void};
 const HEIGHT=430;
 export default function Workflow({data,urdu=false,session,enabled,narrationPlaying=false,onStep,onComplete,onReplay,onReadStep}:Props){
@@ -16,7 +16,7 @@ export default function Workflow({data,urdu=false,session,enabled,narrationPlayi
  const [camera,setCamera]=useState({top:0,height:HEIGHT});
  const cameraRef=useRef(camera),position=useRef(0),narrated=useRef(0);
  const callbacks=useRef({onStep,onComplete});callbacks.current={onStep,onComplete};
- const drawing=useMemo(()=>diagram(width,data.steps.length,data.kind==='flow',data.steps.map(step=>step.shape),selectStepVisuals(data.steps)),[width,data]);
+ const drawing=useMemo(()=>diagram(width,data.steps.length,data.kind==='flow',data.steps.map(step=>step.shape),selectStepVisuals(data.steps,data.subject),data.steps.map(step=>step.formula)),[width,data]);
  useEffect(()=>{
   if(!explaining||!narrationPlaying){setPulse(1);return;}
   const start=Date.now(),timer=setInterval(()=>setPulse(.84+.16*Math.sin((Date.now()-start)/420)),80);
@@ -90,6 +90,7 @@ export default function Workflow({data,urdu=false,session,enabled,narrationPlayi
     const inset=node.visual!=='none'?8:node.shape==='decision'?node.width*.22:node.shape==='concept'||node.shape==='terminal'?node.width*.13:20;
     return <Pressable key={i} accessibilityRole="button" accessibilityLabel={data.steps[i].label} onPress={()=>{setSelected(i);if(finished)setOverview(false);}} style={[s.label,{left:transform.left+(node.x+inset)*transform.scale,top:transform.top+(node.y+node.labelTop)*transform.scale,width:(node.width-inset*2)*transform.scale,height:node.labelHeight*transform.scale}]}><Text style={[s.nodeText,{fontSize:16*transform.scale,lineHeight:23*transform.scale},urdu&&s.rtl]} numberOfLines={3}>{i+1}. {data.steps[i].label}</Text></Pressable>;
    })}
+   {drawing.nodes.map((node,i)=>data.steps[i].formula&&time>=node.reveal?<Text key={'formula-'+i} accessibilityLabel={'Board notation '+(i+1)} selectable style={{position:'absolute',left:transform.left+(node.x+12)*transform.scale,top:transform.top+(node.y+node.formulaTop)*transform.scale,width:(node.width-24)*transform.scale,height:85*transform.scale,fontSize:19*transform.scale,lineHeight:25*transform.scale,textAlign:'center',color:'#195a88',fontWeight:'700',writingDirection:'ltr'}} numberOfLines={3}>{data.steps[i].formula}</Text>:null)}
   </View>
   {drawing.nodes.some(node=>node.visual!=='none')&&<Text style={[s.hint,urdu&&s.rtl]}>{urdu?'سمجھانے کے لیے علامتی تصویریں؛ اصل کتاب کی شکل نہیں۔':'Concept illustrations, not exact textbook figures.'}</Text>}
   <Text accessibilityLiveRegion="polite" style={[s.hint,urdu&&s.rtl]}>{finished?(overview?(urdu?'پورا خاکہ — تفصیل کے لیے کسی قدم پر دبائیں':'Full diagram — tap a step to inspect'):(urdu?'تفصیل سے دیکھیں':'Detail view')):!enabled?(urdu?'وضاحت رکی ہوئی ہے':'Lesson stopped'):explaining?(urdu?'اس قدم کی وضاحت سنیں…':'Explaining this step…'):(urdu?'قلم سے خاکہ بن رہا ہے…':'Drawing with the pen…')} · {completed}/{data.steps.length}</Text>

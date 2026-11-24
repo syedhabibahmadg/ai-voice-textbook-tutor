@@ -14,6 +14,7 @@ const Speech={stop:async()=>{},getAvailableVoicesAsync:async()=>voiceAvailable?[
 const ScrollView=React.forwardRef((props,ref)=>{React.useImperativeHandle(ref,()=>({scrollTo(){}}));return React.createElement('ScrollView',props,props.children);});
 const load=Module._load;
 Module._load=function(name,parent,isMain){
+ if(name==='react-native-svg')return {__esModule:true,default:'Svg',Path:'Path',Circle:'Circle',Text:'SvgText'};
  if(name==='./Home')return {__esModule:true,default:'Home'};
  if(name==='./Workflow')return {__esModule:true,default:'Workflow'};
  if(name==='react-native')return {Platform:{OS:'android'},View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ActivityIndicator:'ActivityIndicator',SafeAreaView:'SafeAreaView',ScrollView,StyleSheet:{create:v=>v},Linking:{openURL:async()=>{}},AppState:{addEventListener:()=>({remove(){}})}};
