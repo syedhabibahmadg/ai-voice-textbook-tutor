@@ -1,3 +1,4 @@
+import VoiceTests from './VoiceTests';
 import MathLab from './MathLab';
 import MathPlot,{Graph} from './MathPlot';
 import Home from './Home';
@@ -21,7 +22,7 @@ type Book = { id: string; title: string; status: string; chunk_count?: number };
 type Chapter = { chapter_title?:string; id: string; page_start: number; page_end: number };
 type Citation = { id: string; title: string; page: number; source_url: string };
 type Answer = { graph?:Graph|null;notice?:string;workflow?:WorkflowData|null; answer: string; grounded: boolean; citations: Citation[]; provider:string; model?:string; mode:string };
-type Screen = 'welcome' | 'grade' | 'subject' | 'book' | 'chapter' | 'chat' | 'settings' | 'math';
+type Screen = 'welcome' | 'grade' | 'subject' | 'book' | 'chapter' | 'chat' | 'settings' | 'math' | 'tests';
 export default function App() {
  const [base, setBase] = useState('');
  const [serverDraft, setServerDraft] = useState('');
@@ -38,6 +39,7 @@ export default function App() {
  const lessonEpoch=useRef(0);
  const replayStarting=useRef(false);
  const recordedDemo=useRef(false);
+ const pendingDemo=useRef(false);
  const playbackOnly=useRef(false);
  const preparedAudio=useRef(new AudioQueue<{audio_url:string}>());
  const englishCloud=useRef(false),deviceEnglish=useRef<boolean|null>(null);
@@ -96,6 +98,7 @@ export default function App() {
  }
  function stopLesson(){lessonEpoch.current++;setLessonActive(false);preparedAudio.current.clear();stopNarration();}
  function endConversation(){
+  setBusy(false);
   micWanted.current=false;setMicEnabled(false);
   playbackOnly.current=false;
   voice.current.active=false;voice.current.monitor=false;voice.current.abort?.abort();voice.current.epoch++;setVoiceActive(false);setVoicePhase('Ready');
@@ -365,17 +368,31 @@ export default function App() {
    return okay;
   }catch{return false;}
  }
+ async function openVoiceTest(chosen:string,level:number){
+  if(busy)return;
+  endConversation();setBusy(true);setError('');
+  const controller=new AbortController();voice.current.abort=controller;
+  try{
+   const list:Book[]=await api(`/api/v1/textbooks?grade=${level}&subject=${encodeURIComponent(chosen)}`,undefined,controller.signal);
+   if(controller.signal.aborted)return;
+   const ready=list.find(item=>item.chunk_count);
+   if(!ready)throw new Error(language==='Urdu'?'اس subject کی کتاب ابھی تیار نہیں۔':'This subject has no ready textbook yet.');
+   pendingDemo.current=true;setGrade(level);setSubject(chosen);setBook(ready);setChapter(undefined);setAnswers([]);setScreen('chat');
+  }catch(e){if(!controller.signal.aborted)setError((e as Error).message);}finally{if(!controller.signal.aborted)setBusy(false);}
+ }
  async function askRecordedDemo(){
   if(!book||busy)return;
-  endConversation();recordedDemo.current=true;voice.current.active=true;voice.current.epoch++;setVoiceActive(true);
+  if(chapter){pendingDemo.current=true;setChapter(undefined);return;}
+  endConversation();recordedDemo.current=true;playbackOnly.current=true;voice.current.active=true;voice.current.epoch++;setVoiceActive(true);
   voice.current.processing=true;voice.current.abort=new AbortController();const signal=voice.current.abort.signal,epoch=voice.current.epoch,context=contextEpoch.current;
   const valid=()=>voice.current.active&&epoch===voice.current.epoch&&context===contextEpoch.current;
   try{
    setError('');setVoicePhase('Understanding');setBusy(true);
-   let uri=base+'/api/v1/speech/demo-question';
+   const sampleLanguage=language==='Urdu'?'Urdu':'English';
+   let uri=base+`/api/v1/speech/demo-question?subject=${encodeURIComponent(subject)}&grade=${grade}&language=${sampleLanguage}`;
    if(Platform.OS!=='web'){
     if(!FileSystem.cacheDirectory)throw new Error('Audio cache is unavailable.');
-    const download=await FileSystem.downloadAsync(uri,FileSystem.cacheDirectory+'tutor-demo-question.mp3');
+    const download=await FileSystem.downloadAsync(uri,FileSystem.cacheDirectory+`tutor-demo-${grade}-${subject}-${sampleLanguage}.mp3`);
     if(download.status!==200)throw new Error('Could not download the sample question. Restart your backend.');
     uri=download.uri;
    }
@@ -388,26 +405,31 @@ export default function App() {
    edgeSpeaking.current=true;voicePlayer.replace({uri});voicePlayer.play();
    if(!await heard){if(valid())throw new Error('Sample question audio did not finish. Try again.');return;}
    if(!valid())return;
-   const question=await transcribeAudio(base,uri,'ur',0,signal);if(!valid())return;
+   const question=await transcribeAudio(base,uri,language==='Urdu'?'ur':'en',0,signal);if(!valid())return;
    setVoicePhase('Thinking');
-   const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:[]},signal);
+   const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:null,query:question,language,history:[]},signal);
    if(!valid())return;
    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);voice.current.processing=false;setAiLabel('Groq AI Connected');
+   setAnswers(x=>[...x,{question,result}]);setShowText(false);setBusy(false);voice.current.processing=false;setAiLabel(result.provider==='local_math'?'Verified local calculation':result.provider==='groq'?'Groq AI Connected':'Textbook Search Mode');
    await speakAnswer(result.answer,result.workflow);
-  }catch(error){if(valid()){endConversation();setError((error as Error).message);}}
-  finally{voice.current.processing=false;setBusy(false);}
+  }catch(error){if(valid()){endConversation();setError((error as Error).message);setBusy(false);}}
+  finally{if(epoch===voice.current.epoch){voice.current.processing=false;setBusy(false);}}
  }
+ useEffect(()=>{
+  if(screen==='chat'&&book&&pendingDemo.current&&!busy){pendingDemo.current=false;askRecordedDemo();}
+ },[screen,book,chapter,busy]);
  const currentWorkflow=React.useMemo(()=>{const value=answers.length?answers[answers.length-1].result.workflow:null;return value?{...value,subject:value.subject??subject}:null;},[answers,subject]);
- const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current,math:'welcome'};
+ const previous:Record<Screen,Screen>={welcome:'welcome',grade:'welcome',subject:'grade',book:'subject',chapter:'book',chat:'chapter',settings:settingsReturn.current,math:'welcome',tests:'welcome'};
  return <SafeAreaView style={[s.root,screen==='welcome'&&{backgroundColor:'#f6f5f0'},Platform.OS==='web'&&{width:'100%',maxWidth:520,alignSelf:'center'}]}><StatusBar style="dark"/><ScrollView ref={scroll} contentContainerStyle={s.content} keyboardShouldPersistTaps="handled">
   {screen!=='welcome'&&<>  <View style={s.top}><Text style={s.brand}>TEXTBOOK / TUTOR</Text><Button title="Settings" onPress={openSettings}/></View>
   <Text accessibilityLiveRegion="polite" style={s.muted}>{aiLabel}</Text>
-  <Text style={s.heading}>{screen==='chat'?'Let’s learn together':screen==='chapter'?'Your study space':screen==='grade'?'Choose your class':screen==='subject'?'Explore subjects':screen==='book'?'Your textbooks':screen==='math'?(language==='Urdu'?'حساب کی عملی کلاس':'Math · solve & draw'):'Settings'}</Text>
+  <Text style={s.heading}>{screen==='chat'?'Let’s learn together':screen==='chapter'?'Your study space':screen==='grade'?'Choose your class':screen==='subject'?'Explore subjects':screen==='book'?'Your textbooks':screen==='math'?(language==='Urdu'?'حساب کی عملی کلاس':'Math · solve & draw'):screen==='tests'?(language==='Urdu'?'آواز سے ٹیسٹ کریں':'Voice lesson tests'):'Settings'}</Text>
 </>}
-  {!!grade && screen!=='welcome' && <Text style={s.muted}>Class {grade} · {subject} {chapter?`· Chapter ${chapter.id}`:book?'· Whole book':''}</Text>}
+  {!!grade && screen!=='welcome' && screen!=='tests' && screen!=='math' && <Text style={s.muted}>Class {grade} · {subject} {chapter?`· Chapter ${chapter.id}`:book?'· Whole book':''}</Text>}
   {screen==='welcome'&&<Home base={base} ready={storageReady} onSettings={openSettings} onStart={()=>setScreen('grade')} onSubject={(chosen,level)=>{setGrade(level);setSubject(chosen);setBook(undefined);setChapter(undefined);setError('');setScreen('book');}}/>}
   {screen==='welcome'&&<Button title={language==='Urdu'?'Math · سوال حل کریں':'Math · Solve & draw'} onPress={()=>{setError('');setScreen('math');}}/>}
+  {screen==='welcome'&&<Button title={language==='Urdu'?'تمام subjects کا voice test':'Test voice lessons'} onPress={()=>{setError('');setScreen('tests');}}/>}
+  {screen==='tests'&&<VoiceTests language={language} busy={busy} onTest={openVoiceTest}/>}
   {screen==='math'&&<MathLab language={language} request={api} onNarrate={mathNarration} onStop={()=>{endConversation();voiceTextOnly.current=false;setTextLesson(false);}}/>}
   {screen==='settings' && <><View style={s.card}><Text style={s.question}>Tutor language</Text><Text style={s.muted}>Choose how your tutor replies. Saved on this phone.</Text>{['English','Urdu','Roman Urdu'].map(l=><Pressable key={l} accessibilityRole="radio" accessibilityState={{checked:language===l}} accessibilityLabel={l} style={[s.languageOption,language===l&&s.languageSelected]} onPress={()=>chooseLanguage(l)}><Text style={s.body}>{l}</Text><Text style={s.question}>{language===l?'✓':'○'}</Text></Pressable>)}</View><Text style={s.body}>Server Connection Settings</Text><Text style={s.muted}>Start start_server.bat on your laptop, then enter its displayed URL. Use the same trusted Wi-Fi.</Text><TextInput accessibilityLabel="Server URL" placeholder="http://192.168.1.5:8000" style={s.input} value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url"/><Text accessibilityLiveRegion="polite" style={s.muted}>{connection}</Text><Button title="Test connection and save" disabled={busy} onPress={connectServer}/><Button title="Reconnect saved server" disabled={busy||!base} onPress={async()=>{setBusy(true);setError('');try{const health=await api('/health');if(health.status!=='ok')throw new Error('Unexpected health response');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}/><Text style={s.muted}>The address is stored only on this device. Transcription sends recorded audio through your laptop to Groq. Device speech output requires an installed compatible voice.</Text></>}
   {busy && <ActivityIndicator accessibilityLabel="Loading"/>}
@@ -437,14 +459,15 @@ export default function App() {
     <View style={s.wave}>{[14,26,38,20,46,30,18].map((height,i)=><View key={i} style={[s.waveBar,{height:voiceActive?height:8}]}/>)}</View>
    </View>}
    <View style={s.responseActions}><Pressable accessibilityRole="button" accessibilityLabel={showText?'Hide response text':'Show response text'} onPress={()=>setShowText(x=>!x)} style={s.textToggle}><Text style={s.actionText}>{showText?'Hide text':'Text response'}</Text></Pressable>{voicePhase==='Speaking'&&<Pressable accessibilityRole="button" onPress={interruptReply} style={s.textToggle}><Text style={s.actionText}>Interrupt reply</Text></Pressable>}</View>
-   <Button title="Demo: prerecorded question" disabled={busy||voiceActive} onPress={askRecordedDemo}/>
-   {recordedDemo.current&&<Text style={s.muted}>Demo input: prerecorded Urdu audio. Transcription, textbook answer, drawing and voice are live. Microphone interruption is not tested in this mode.</Text>}
+   <Button title={language==='Urdu'?`${subject} کا voice test`:`Test ${subject} voice`} disabled={busy||voiceActive} onPress={askRecordedDemo}/>
+   {recordedDemo.current&&<Button title={language==='Urdu'?'دوسرے subject کا ٹیسٹ':'Test another subject'} onPress={()=>{pendingDemo.current=false;endConversation();setBusy(false);setError('');setScreen('tests');}}/>}
+   {recordedDemo.current&&<Text style={s.muted}>{language==='Urdu'?'ریکارڈ کیا ہوا سوال؛ کتاب سے جواب، خاکہ اور آواز کی وضاحت ابھی تیار ہوتی ہے۔ مائیک بند ہے۔':'Recorded question; transcription, textbook answer, drawing and voice are live. The microphone stays off.'}</Text>}
    {showText&&<View style={s.card}><Text style={s.question}>Conversation</Text>{answers.length>0&&<Button title={language==='Urdu'?'پورا جواب سنیں':'Read full answer'} disabled={busy} onPress={()=>readTextAloud(answers[answers.length-1].result.answer)}/>}{answers.length?answers.slice(-3).map((a,i)=><View key={i} style={{gap:8}}><Text style={s.question}>{a.question}</Text><Text selectable style={[s.body,language==='Urdu'&&{textAlign:'right',writingDirection:'rtl'}]}>{plainText(a.result.answer)}</Text></View>):<Text style={s.muted}>Your question and the tutor’s answer will appear here.</Text>}</View>}
    <Text style={s.muted}>Audio is sent through your laptop to Groq. Tap End conversation to stop the microphone.</Text>
    {answers.length>0&&<View style={s.card}><Text style={s.question}>{answers[answers.length-1].result.mode==='local_math'?(language==='Urdu'?'حساب سے نکالا ہوا جواب':'Worked calculation'):'Last answer · textbook sources'}</Text>{answers[answers.length-1].result.notice&&<Text style={s.muted}>{answers[answers.length-1].result.notice}</Text>}{answers[answers.length-1].result.citations.map(c=><View key={c.id}><Text style={s.muted}>{c.title} · PDF page {c.page}</Text><Button title="Open source page" onPress={()=>Linking.openURL(c.source_url.startsWith('/')?base+c.source_url:c.source_url).catch(()=>setError('Cannot open source'))}/></View>)}</View>}
 
   </>}
   {screen!=='welcome'&&<Button title="Back" onPress={()=>{setError('');setScreen(previous[screen]);}}/>}
- </ScrollView>{screen==='chat'&&<Pressable accessibilityRole="button" accessibilityLabel={micEnabled?'Turn microphone off':'Turn microphone on'} accessibilityState={{disabled:micSwitching}} disabled={micSwitching} onPress={toggleMicrophone} style={{position:'absolute',right:18,bottom:18,paddingHorizontal:22,paddingVertical:14,borderRadius:24,backgroundColor:micEnabled?'#bcebd6':'#dae7f5',borderWidth:1,borderColor:'#7fae9d',elevation:5}}><Text style={{color:'#153d58',fontWeight:'800',fontSize:16}}>{language==='Urdu'?(micEnabled?'● مائیک چالو':'○ مائیک بند'):(micEnabled?'● Mic on':'○ Mic off')}</Text></Pressable>}</SafeAreaView>;
+ </ScrollView>{screen==='chat'&&!recordedDemo.current&&<Pressable accessibilityRole="button" accessibilityLabel={micEnabled?'Turn microphone off':'Turn microphone on'} accessibilityState={{disabled:micSwitching}} disabled={micSwitching} onPress={toggleMicrophone} style={{position:'absolute',right:18,bottom:18,paddingHorizontal:22,paddingVertical:14,borderRadius:24,backgroundColor:micEnabled?'#bcebd6':'#dae7f5',borderWidth:1,borderColor:'#7fae9d',elevation:5}}><Text style={{color:'#153d58',fontWeight:'800',fontSize:16}}>{language==='Urdu'?(micEnabled?'● مائیک چالو':'○ مائیک بند'):(micEnabled?'● Mic on':'○ Mic off')}</Text></Pressable>}</SafeAreaView>;
 }
 const s=StyleSheet.create({responseActions:{flexDirection:'row',gap:12},textToggle:{flex:1,backgroundColor:'white',borderRadius:16,padding:16,borderWidth:1,borderColor:'#cee1e9'},action:{backgroundColor:'#e4f0f5',borderRadius:16,paddingVertical:15,paddingHorizontal:18,minHeight:50,justifyContent:'center',borderWidth:1,borderColor:'#cee1e9'},actionText:{color:'#153d58',fontSize:16,fontWeight:'700',textAlign:'center'},actionDisabled:{backgroundColor:'#edf0f2',borderColor:'#e3e7ea'},actionTextDisabled:{color:'#88949e'},actionPressed:{opacity:0.7},languageOption:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:16,borderRadius:14,borderWidth:1,borderColor:'#dde7ee'},languageSelected:{backgroundColor:'#e5f7f0',borderColor:'#48ad8e'},studyCard:{backgroundColor:'#102d50',borderRadius:24,padding:24,gap:18},voicePanel:{backgroundColor:'#102d50',borderRadius:28,padding:28,alignItems:'center',gap:24},voiceEyebrow:{color:'#82d9ce',fontSize:11,fontWeight:'800',letterSpacing:2},voiceTitle:{color:'white',fontSize:25,lineHeight:34,fontWeight:'700',textAlign:'center'},mic:{width:172,height:172,borderRadius:86,backgroundColor:'#64e0c1',alignItems:'center',justifyContent:'center',gap:8,borderWidth:8,borderColor:'#244e68'},micActive:{backgroundColor:'#ffbda7'},micIcon:{fontSize:40,color:'#102d50'},micText:{fontSize:14,fontWeight:'800',color:'#102d50'},voiceHint:{color:'#c4d5e8',textAlign:'center',fontSize:15,lineHeight:23},wave:{flexDirection:'row',alignItems:'center',gap:6,height:48},waveBar:{width:5,borderRadius:4,backgroundColor:'#64e0c1'},root:{flex:1,backgroundColor:'#eef3fa'},content:{padding:24,gap:18,paddingBottom:140},top:{flexDirection:'row',justifyContent:'space-between',alignItems:'center'},brand:{fontSize:12,fontWeight:'800',color:'#166659'},heading:{fontSize:32,lineHeight:39,fontWeight:'700',color:'#163b35'},body:{fontSize:16,lineHeight:25,color:'#253f3b'},muted:{color:'#536d67',fontSize:14,lineHeight:22},card:{backgroundColor:'white',borderRadius:18,padding:18,gap:12},input:{backgroundColor:'white',borderWidth:1,borderColor:'#87aaa0',borderRadius:12,padding:16,fontSize:17,minHeight:58},question:{fontSize:18,fontWeight:'700',color:'#166659'},error:{color:'#a72c2c'}});

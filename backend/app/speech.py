@@ -4,7 +4,9 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, Query
+from typing import Literal
+from .demo_questions import demo_asset
 from .providers import groq_client, groq_models, GATE
 
 router=APIRouter(prefix='/api/v1/speech')
@@ -80,8 +82,11 @@ _TTS_GATE=asyncio.Semaphore(2)
 URDU_RATE='+10%'
 
 @router.get('/demo-question')
-def demo_question():
-    path=Path(__file__).resolve().parents[1]/'assets'/'demo-question.mp3'
+def demo_question(subject:Literal['Computer','Biology','Chemistry','Physics','English','Math']|None=None,grade:int=Query(11,ge=11,le=12),language:Literal['English','Urdu']='Urdu'):
+    if subject is None:path=Path(__file__).resolve().parents[1]/'assets'/'demo-question.mp3'
+    else:
+        try:path=demo_asset(subject,grade,language)
+        except ValueError:raise HTTPException(404,'No sample question for this subject and class.')
     if not path.is_file():raise HTTPException(404,'Sample question is not installed on this server.')
     return FileResponse(path,media_type='audio/mpeg',headers={'Cache-Control':'public, max-age=3600'})
 

@@ -77,9 +77,12 @@ To rebuild only these indexes with installed English OCR data: set `TUTOR_OCR_LA
 
 ## Tutor Studio Android release
 
-Install `outputs/Tutor-Studio-v0.4.0.apk` from the parent delivery folder. Tutor Studio installs separately from the original AI Voice Textbook Tutor; do not uninstall the original app. Run `restart_server.bat` after updating the backend, then save the laptop URL printed by the server in Tutor Studio Settings. Both apps can use the same server.
+Install `outputs/Tutor-Studio-v0.4.1.apk` from the parent delivery folder. Tutor Studio installs separately from the original AI Voice Textbook Tutor; do not uninstall the original app. Run `restart_server.bat` after updating the backend, then save the laptop URL printed by the server in Tutor Studio Settings. Both apps can use the same server.
 
 Tutor Studio adds topic illustrations, filled animated diagrams, fullscreen review, replay and selected-step speech, faster Urdu speech, language-safe answers, voice prefetching and independent microphone controls. The illustration library supports named concepts and distinct teaching actions; it is not an unrestricted image generator. Keep the Groq key in `backend/.env` on the PC only.
 
 
 Tutor Studio 0.4.0 adds subject-specific concept drawings and a **Math · Solve & draw** entry on Home. Enter `2x+3=11`, `3(x+2)=18`, `x^2-5x+6=0`, or `1/2+3/4`. It calculates locally, shows the working and checks the result; linear/quadratic equations also trace a computed graph. Arithmetic, fractions and degree <= 2 equations in x are supported; calculus, general functions and systems are not yet supported. Existing Math textbook voice chat uses the same solver for supported explicit expressions. These are calculated results, not quoted textbook passages. Restart the backend after updating.
+
+
+**Voice test buttons (0.4.1):** Home → Test voice lessons → choose class and subject. Biology, Chemistry, Physics, English, Math and Computer each have their own prerecorded English/Urdu question. The app plays it, sends its real audio to transcription, retrieves the selected whole textbook, and speaks/draws a live answer. Microphone permission is not requested for samples. Use Test another subject to switch quickly. Normal microphone conversation remains available through Talk again. Class 12 Math stays unavailable because that textbook is not installed. Keep `backend/assets/demos` with the server; `PYTHONPATH=backend python scripts/prepare_voice_demos.py` can resumably regenerate missing samples. Restart the backend after updating.

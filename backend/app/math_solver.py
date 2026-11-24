@@ -62,6 +62,9 @@ def normalize(text):
     text=re.sub(r'^(?:please solve|solve|calculate|حل کریں|حل کرو|حساب کریں)\s*:?\s*','',text)
     for word,symbol in [('x squared','x^2'),('x square','x^2'),('ایکس کا مربع','x^2'),('multiplied by','*'),('divided by','/'),('is equal to','='),('equals','='),('equal to','='),('plus','+'),('minus','-'),('times','*'),('ایکس','x'),('جمع','+'),('منفی','-'),('ضرب','*'),('تقسیم','/'),('برابر','=')]:
         text=re.sub(r'(?<!\w)'+re.escape(word)+r'(?!\w)',symbol,text)
+    # Urdu ASR can join the spoken operator 'جمع تین' into 'جماعتین'.
+    # Repair only inside an explicit x equation, never in ordinary textbook prose.
+    if 'x' in text and '=' in text:text=re.sub(r'جماع\s*تین','+ 3',text)
     for value,(english,urdu) in enumerate(zip(['zero','one','two','three','four','five','six','seven','eight','nine','ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen','twenty'],['صفر','ایک','دو','تین','چار','پانچ','چھ','سات','آٹھ','نو','دس','گیارہ','بارہ','تیرہ','چودہ','پندرہ','سولہ','سترہ','اٹھارہ','انیس','بیس'])):
         text=re.sub(r'(?<!\w)(?:'+english+'|'+urdu+r')(?!\w)',str(value),text)
     text=re.sub(r'\s+','',text).replace('^','**')

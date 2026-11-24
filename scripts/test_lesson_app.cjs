@@ -6,6 +6,7 @@ const React=req('react'),{create,act}=req('react-test-renderer'),ts=req('typescr
 global.IS_REACT_ACT_ENVIRONMENT=true;
 const workflow={kind:'flow',title:'Process',steps:[{label:'First',detail:'First explanation',source_id:'1'},{label:'Second',detail:'Second explanation',source_id:'1'}]};
 const answer={answer:'The complete answer includes all the details.',workflow,grounded:true,citations:[],provider:'groq',mode:'generated'};
+const downloads=[],transcriptions=[],chatRequests=[];let micPermissions=0;
 let language='English',meterSetter,statusSetter,spoken=[],synth=[],played=[],now=10000,localeResults=false,voiceAvailable=true,forceVoiceFailure=false;
 Date.now=()=>now;
 const recorder={isRecording:false,uri:'fixture.wav',id:1,prepareToRecordAsync:async()=>{},record(){this.isRecording=true;},async stop(){this.isRecording=false;}};
@@ -18,16 +19,16 @@ Module._load=function(name,parent,isMain){
  if(name==='./Home')return {__esModule:true,default:'Home'};
  if(name==='./Workflow')return {__esModule:true,default:'Workflow'};
  if(name==='react-native')return {Platform:{OS:'android'},View:'View',Text:'Text',Pressable:'Pressable',TextInput:'TextInput',ActivityIndicator:'ActivityIndicator',SafeAreaView:'SafeAreaView',ScrollView,StyleSheet:{create:v=>v},Linking:{openURL:async()=>{}},AppState:{addEventListener:()=>({remove(){}})}};
- if(name==='expo-file-system/legacy')return {cacheDirectory:'file:///cache/',downloadAsync:async()=>({uri:'file:///cache/sample.mp3',status:200})};
+ if(name==='expo-file-system/legacy')return {cacheDirectory:'file:///cache/',downloadAsync:async(url,uri)=>{downloads.push(url);return {uri,status:200};}};
  if(name==='expo-status-bar')return {StatusBar:'StatusBar'};
  if(name==='expo-speech')return Speech;
- if(name==='expo-audio')return {AudioModule:{requestRecordingPermissionsAsync:async()=>({granted:true})},RecordingPresets:{HIGH_QUALITY:{android:{}}},setAudioModeAsync:async()=>{},useAudioRecorder:()=>recorder,useAudioRecorderState:()=>{const [state,set]=React.useState({metering:-160});meterSetter=set;return state;},useAudioPlayer:()=>player,useAudioPlayerStatus:()=>{const [state,set]=React.useState({didJustFinish:false});statusSetter=set;return state;}};
+ if(name==='expo-audio')return {AudioModule:{requestRecordingPermissionsAsync:async()=>{micPermissions++;return {granted:true};}},RecordingPresets:{HIGH_QUALITY:{android:{}}},setAudioModeAsync:async()=>{},useAudioRecorder:()=>recorder,useAudioRecorderState:()=>{const [state,set]=React.useState({metering:-160});meterSetter=set;return state;},useAudioPlayer:()=>player,useAudioPlayerStatus:()=>{const [state,set]=React.useState({didJustFinish:false});statusSetter=set;return state;}};
  if(name==='@react-native-async-storage/async-storage')return {__esModule:true,default:{multiGet:async()=>[['server','http://127.0.0.1:8001'],['language',language]],setItem:async()=>{}}};
- if(name==='./server')return {normalizeServer:v=>v,transcribeAudio:async()=> 'Explain the process',requestServer:async(base,url,body)=>{
+ if(name==='./server')return {normalizeServer:v=>v,transcribeAudio:async(...args)=>{transcriptions.push(args);return 'Explain the process';},requestServer:async(base,url,body)=>{
   if(url.startsWith('/api/v1/ai/status'))return {};
   if(url.startsWith('/api/v1/textbooks'))return [{id:'book',title:'Computer.pdf',status:'ready',chunk_count:30}];
   if(url.startsWith('/api/v1/chapters'))return [{id:'1',page_start:1,page_end:10}];
-  if(url==='/api/v1/chat')return localeResults&&body.language==='Urdu'?{...answer,answer:'یہ پورا جواب ہے۔',workflow:{...workflow,title:'آسان خاکہ'}}:answer;
+  if(url==='/api/v1/chat'){chatRequests.push(body);return localeResults&&body.language==='Urdu'?{...answer,answer:'یہ پورا جواب ہے۔',workflow:{...workflow,title:'آسان خاکہ'}}:answer;}
   if(url==='/api/v1/speech/synthesize'){synth.push(body.text);if(forceVoiceFailure)throw new Error('Invalid voice request');return {audio_url:'/audio/'+encodeURIComponent(body.text)};}
   throw new Error('Unexpected fixture URL '+url);
  }};
@@ -105,4 +106,31 @@ async function languageSwitch(){
  await action(()=>renderer.unmount());localeResults=false;
  console.log('PASS: Urdu -> English regenerates answer/diagram; full-answer playback works without opening microphone');
 }
-(async()=>{await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();})().catch(error=>{console.error(error);process.exit(1);});
+async function subjectVoiceTests(preferred){
+ language=preferred;localeResults=false;voiceAvailable=true;spoken=[];played=[];recorder.isRecording=false;
+ const permissionCount=micPermissions;let renderer;
+ await action(()=>{renderer=create(React.createElement(App));});
+ await action(()=>press(renderer,preferred==='Urdu'?'تمام subjects کا voice test':'Test voice lessons'));
+ for(const subject of ['Biology','Chemistry','Physics','English','Math','Computer']){
+  await action(()=>press(renderer,`Test ${subject} voice`));
+  const url=new URL(downloads.at(-1));assert.equal(url.searchParams.get('subject'),subject);assert.equal(url.searchParams.get('language'),preferred);assert.equal(url.searchParams.get('grade'),'11');
+  assert.equal(recorder.isRecording,false);assert.equal(micPermissions,permissionCount);
+  await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));
+  assert.equal(transcriptions.at(-1)[2],preferred==='Urdu'?'ur':'en');
+  assert.equal(chatRequests.at(-1).subject,subject);assert.equal(chatRequests.at(-1).chapter,null);assert.equal(chatRequests.at(-1).language,preferred);
+  const board=renderer.root.findByType('Workflow');assert(board.props.enabled);
+  async function finish(){if(preferred==='Urdu'){await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));}else await action(()=>spoken.at(-1).onDone());}
+  for(let i=0;i<2;i++){let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(i);});await finish();assert.equal(await pending,true);}
+  let ending;await action(()=>{ending=renderer.root.findByType('Workflow').props.onComplete();});await finish();await ending;
+  assert.equal(recorder.isRecording,false,'Test completion must not open microphone');
+  assert.equal(micPermissions,permissionCount,'Sample tests must not request microphone permission');
+  assert.equal(renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel===(preferred==='Urdu'?`${subject} کا voice test`:`Test ${subject} voice`)).props.disabled,false,'Test button must be ready again');
+  assert(!renderer.root.findAllByType('Pressable').some(n=>n.props.accessibilityLabel==='Turn microphone on'));
+  await action(()=>press(renderer,preferred==='Urdu'?'دوسرے subject کا ٹیسٹ':'Test another subject'));
+ }
+ await action(()=>press(renderer,'Test class 12'));
+ assert.equal(renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Test Math voice').props.disabled,true);
+ await action(()=>renderer.unmount());
+ console.log(`PASS: ${preferred} six-subject voice test buttons -> correct recorded audio/language/book -> live lesson -> ready; no microphone permission or recording`);
+}
+(async()=>{await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();await subjectVoiceTests('English');await subjectVoiceTests('Urdu');})().catch(error=>{console.error(error);process.exit(1);});

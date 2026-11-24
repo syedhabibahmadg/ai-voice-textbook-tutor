@@ -107,3 +107,16 @@ Validation: 71 backend tests passed, including localized input rejection, degree
 Live Class 11 book checks: English and Urdu Biology and English Chemistry produced cited workflows. This exposed the Urdu heart-matching bug and missing phase-specific scenes, which were fixed and regression tested locally. Further Chemistry Urdu, Physics and English live attempts encountered Groq 429 rate limits; do not report those as successful end-to-end cloud tests. Math English/Urdu book chat was successfully computed locally without cloud. No latest native device/BlueStacks interaction or video recording was performed.
 
 Release: Tutor Studio 0.4.0, Android versionCode 5, same Studio package/signing identity, separately installed from the original tutor. Restart the laptop backend for the new /api/v1/math/solve route and scene rules; use the current URL displayed by the launcher in Settings.
+
+
+## v0.4.1 — voice-only subject testing
+
+Home has a Test voice lessons entry with class selection and Biology, Chemistry, Physics, English, Math and Computer buttons. It selects a ready book and opens a whole-book test automatically; the current book's conversation also has its own subject test button. Test another subject returns to the test selector. There are 22 distinct prerecorded English/Urdu MP3s across Class 11/12; Class 12 Math is disabled because no book is installed. Roman Urdu uses the English question recording and preserves the selected Roman Urdu reply setting. Each sample is synthesized once, stored locally and served without regeneration latency. The endpoint uses bounded subject/grade/language values and preserves the legacy Computer sample URL.
+
+Tests play the actual sample audio before sending that file to the real transcription path. Answers are not canned: retrieval, generation, diagrams and narration use the ordinary pipeline. Tests keep microphone input off, skip permission requests, hide response text initially, and return to Ready at completion. Optional text review and ordinary Talk again remain available. Selecting a demo from a chapter first moves into whole-book scope. Leaving the screen aborts pending book/transcription/answer work and stops audio.
+
+Validation: 75 backend tests pass, including all 22 unique audio assets/endpoints, sample format/duration checks, invalid path/grade/language rejection, old URL compatibility and both Math spoken questions. TypeScript passes. App integration tests run all six subjects in English/Urdu with controlled audio/network fixtures, verifying sample URL, transcription language, book/subject selection, live lesson callbacks, repeat readiness and zero microphone permission/recording. These fixture tests do not assert actual cloud answer quality. No video or native BlueStacks control was performed.
+
+Release: Tutor Studio 0.4.1, versionCode 6, same Studio application/signing identity. Backend restart is required for the new subject-specific sample route.
+
+Live recorded Math tests: English audio was transcribed by real Groq Whisper and computed locally as x = 4. Urdu Whisper joined جمع تین into جماعتین, initially causing the equation to fall through into textbook retrieval. Added a narrow repair inside explicit x equations only, with a regression test, so that transcription also computes locally. This does not bypass transcription or substitute a canned answer.
