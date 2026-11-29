@@ -1,0 +1,451 @@
+{
+  "photosynthesis": {
+    "version": 1,
+    "parts": [
+      {
+        "id": "sun",
+        "label": "Sunlight",
+        "shape": "icon",
+        "icon": "energy",
+        "role": "input",
+        "x": 4,
+        "y": 4,
+        "w": 24,
+        "h": 21,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "plant",
+        "label": "Leaf",
+        "shape": "icon",
+        "icon": "leaf",
+        "role": "process",
+        "x": 35,
+        "y": 33,
+        "w": 30,
+        "h": 34,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "co2",
+        "label": "CO₂",
+        "shape": "ellipse",
+        "role": "input",
+        "x": 2,
+        "y": 42,
+        "w": 23,
+        "h": 13,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "water",
+        "label": "Water H₂O",
+        "shape": "rect",
+        "role": "input",
+        "x": 4,
+        "y": 77,
+        "w": 25,
+        "h": 14,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "oxygen",
+        "label": "O₂",
+        "shape": "ellipse",
+        "role": "result",
+        "x": 74,
+        "y": 27,
+        "w": 23,
+        "h": 14,
+        "step": 3,
+        "source_id": "s1"
+      },
+      {
+        "id": "glucose",
+        "label": "Glucose",
+        "shape": "rect",
+        "role": "result",
+        "x": 70,
+        "y": 77,
+        "w": 27,
+        "h": 14,
+        "step": 3,
+        "source_id": "s1"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "sun",
+        "to": "plant",
+        "label": "Light energy",
+        "step": 1,
+        "role": "input",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "co2",
+        "to": "plant",
+        "label": "Carbon dioxide in",
+        "step": 2,
+        "role": "input",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "water",
+        "to": "plant",
+        "label": "Water in",
+        "step": 2,
+        "role": "input",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "plant",
+        "to": "oxygen",
+        "label": "Oxygen out",
+        "step": 3,
+        "role": "result",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "plant",
+        "to": "glucose",
+        "label": "Food made",
+        "step": 3,
+        "role": "result",
+        "direction": "forward",
+        "kind": "relation"
+      }
+    ],
+    "quiz": {
+      "prompt": "Which gas leaves the leaf?",
+      "answer": "Oxygen (O₂) is released.",
+      "target": "oxygen"
+    }
+  },
+  "chemistry": {
+    "version": 1,
+    "parts": [
+      {
+        "id": "hydrogen",
+        "label": "2H₂",
+        "shape": "ellipse",
+        "role": "input",
+        "x": 3,
+        "y": 22,
+        "w": 25,
+        "h": 23,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "oxygen",
+        "label": "O₂",
+        "shape": "ellipse",
+        "role": "input",
+        "x": 3,
+        "y": 69,
+        "w": 25,
+        "h": 23,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "reaction",
+        "label": "Reaction",
+        "shape": "rect",
+        "role": "process",
+        "x": 38,
+        "y": 43,
+        "w": 25,
+        "h": 20,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "water",
+        "label": "2H₂O",
+        "shape": "ellipse",
+        "role": "result",
+        "x": 74,
+        "y": 42,
+        "w": 23,
+        "h": 23,
+        "step": 3,
+        "source_id": "s1"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "hydrogen",
+        "to": "reaction",
+        "label": "Hydrogen",
+        "step": 2,
+        "role": "input",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "oxygen",
+        "to": "reaction",
+        "label": "Oxygen",
+        "step": 2,
+        "role": "input",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "reaction",
+        "to": "water",
+        "label": "Water formed",
+        "step": 3,
+        "role": "result",
+        "direction": "forward",
+        "kind": "relation"
+      }
+    ],
+    "quiz": {
+      "prompt": "What is the product?",
+      "answer": "Water, shown as 2H₂O.",
+      "target": "water"
+    }
+  },
+  "physics": {
+    "version": 1,
+    "parts": [
+      {
+        "id": "body",
+        "label": "Object",
+        "shape": "rect",
+        "role": "context",
+        "x": 37,
+        "y": 42,
+        "w": 26,
+        "h": 20,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "left",
+        "label": "",
+        "shape": "anchor",
+        "role": "input",
+        "x": 1,
+        "y": 49,
+        "w": 4,
+        "h": 4,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "right",
+        "label": "",
+        "shape": "anchor",
+        "role": "input",
+        "x": 95,
+        "y": 49,
+        "w": 4,
+        "h": 4,
+        "step": 3,
+        "source_id": "s1"
+      },
+      {
+        "id": "net",
+        "label": "Net: 10 N right",
+        "shape": "rect",
+        "role": "result",
+        "x": 27,
+        "y": 80,
+        "w": 46,
+        "h": 15,
+        "step": 3,
+        "source_id": "s1"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "body",
+        "to": "left",
+        "label": "10 N",
+        "step": 2,
+        "role": "input",
+        "direction": "forward",
+        "kind": "force",
+        "value": 10,
+        "unit": "N"
+      },
+      {
+        "from": "body",
+        "to": "right",
+        "label": "20 N",
+        "step": 3,
+        "role": "input",
+        "direction": "forward",
+        "kind": "force",
+        "value": 20,
+        "unit": "N"
+      }
+    ],
+    "quiz": {
+      "prompt": "Which direction is the net force?",
+      "answer": "10 N to the right.",
+      "target": "net"
+    }
+  },
+  "english": {
+    "version": 1,
+    "parts": [
+      {
+        "id": "sentence",
+        "label": "Ali reads a book.",
+        "shape": "text",
+        "role": "context",
+        "x": 7,
+        "y": 7,
+        "w": 86,
+        "h": 16,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "subject",
+        "label": "Ali (Subject)",
+        "shape": "rect",
+        "role": "input",
+        "x": 3,
+        "y": 41,
+        "w": 27,
+        "h": 22,
+        "step": 1,
+        "source_id": "s1"
+      },
+      {
+        "id": "verb",
+        "label": "reads (Verb)",
+        "shape": "rect",
+        "role": "process",
+        "x": 37,
+        "y": 41,
+        "w": 27,
+        "h": 22,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "object",
+        "label": "a book (Object)",
+        "shape": "rect",
+        "role": "result",
+        "x": 71,
+        "y": 41,
+        "w": 27,
+        "h": 22,
+        "step": 3,
+        "source_id": "s1"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "subject",
+        "to": "verb",
+        "label": "does",
+        "step": 2,
+        "role": "process",
+        "direction": "forward",
+        "kind": "relation"
+      },
+      {
+        "from": "verb",
+        "to": "object",
+        "label": "what?",
+        "step": 3,
+        "role": "result",
+        "direction": "forward",
+        "kind": "relation"
+      }
+    ],
+    "quiz": {
+      "prompt": "Which word is the verb?",
+      "answer": "reads is the verb.",
+      "target": "verb"
+    }
+  },
+  "math": {
+    "version": 1,
+    "parts": [
+      {
+        "id": "triangle",
+        "label": "Right triangle",
+        "shape": "triangle",
+        "role": "context",
+        "x": 14,
+        "y": 23,
+        "w": 72,
+        "h": 57,
+        "step": 1,
+        "sides": [
+          4,
+          3,
+          5
+        ],
+        "source_id": "s1"
+      },
+      {
+        "id": "equation",
+        "label": "3² + 4² = 5²",
+        "shape": "rect",
+        "role": "process",
+        "x": 10,
+        "y": 3,
+        "w": 80,
+        "h": 15,
+        "step": 2,
+        "source_id": "s1"
+      },
+      {
+        "id": "result",
+        "label": "9 + 16 = 25",
+        "shape": "rect",
+        "role": "result",
+        "x": 23,
+        "y": 87,
+        "w": 54,
+        "h": 11,
+        "step": 3,
+        "source_id": "s1"
+      }
+    ],
+    "arrows": [
+      {
+        "from": "equation",
+        "to": "triangle",
+        "label": "Side lengths",
+        "step": 2,
+        "role": "process",
+        "direction": "none",
+        "kind": "relation"
+      },
+      {
+        "from": "triangle",
+        "to": "result",
+        "label": "Check",
+        "step": 3,
+        "role": "result",
+        "direction": "forward",
+        "kind": "relation"
+      }
+    ],
+    "quiz": {
+      "prompt": "Which side is the hypotenuse?",
+      "answer": "The side of length 5.",
+      "target": "triangle"
+    }
+  }
+}

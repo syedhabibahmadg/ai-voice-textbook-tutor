@@ -1,0 +1,12 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),Module=require('node:module');
+const mobile=path.resolve(__dirname,'../mobile'),req=Module.createRequire(path.join(mobile,'package.json')),ts=req('typescript'),React=req('react'),{create,act}=req('react-test-renderer');
+global.IS_REACT_ACT_ENVIRONMENT=true;let id=0,clock=0,frames=new Map();global.requestAnimationFrame=cb=>{frames.set(++id,cb);return id;};global.cancelAnimationFrame=i=>frames.delete(i);
+const load=Module._load;Module._load=function(name,parent,isMain){if(name==='react-native')return {ScrollView:'ScrollView',View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:x=>x}};if(name==='react-native-svg')return {__esModule:true,default:'Svg',Circle:'Circle',Path:'Path'};return load.call(this,name,parent,isMain);};
+for(const ext of ['.ts','.tsx'])Module._extensions[ext]=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.React,esModuleInterop:true}}).outputText,file);
+const SceneBoard=require(path.join(mobile,'SceneBoard.tsx')).default,{buildScene}=require(path.join(mobile,'sceneDrawing.ts'));
+
+const {verticalLesson}=require(path.join(mobile,'verticalLesson.ts'));const steps=['Light dependent reactions','Water splitting','Carbon fixation','Calvin cycle'].map(label=>({label,detail:'Plant process',visual:'plant'})),scene=verticalLesson(steps,'Biology');
+(async()=>{let renderer;await act(async()=>{renderer=create(React.createElement(SceneBoard,{scene,time:scene.diagram.duration,selected:3,explaining:false,pulse:1,overview:true,urdu:false,session:1,quiz:false,onSelect:()=>{}}));});
+const svg=renderer.root.findByType('Svg');assert.equal(svg.props.height,430);assert.equal(svg.props.viewBox,`0 0 360 ${scene.height}`);assert.equal(renderer.root.findByType('ScrollView').props.scrollEnabled,false);
+for(const n of renderer.root.findAllByType('View')){const s=n.props.style;if(s?.position==='absolute'){assert(s.top>=0&&s.top+s.height<=430.01,'Whole chart label must fit the viewport');}}
+await act(async()=>renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Calvin cycle').props.onPress());assert.equal(renderer.root.findByType('ScrollView').props.scrollEnabled,true,'Tap should return to readable scroll detail');await act(async()=>renderer.unmount());console.log('PASS: completed illustrated chart fits entirely; tap returns to scroll detail');})().catch(e=>{console.error(e);process.exit(1);});

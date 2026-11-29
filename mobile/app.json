@@ -1,12 +1,26 @@
 {
   "expo": {
-    "name": "AI Voice Textbook Tutor",
-    "slug": "ai-voice-textbook-tutor",
-    "version": "0.1.0",
+    "name": "Tutor Studio",
+    "slug": "tutor-studio",
+    "version": "0.5.4",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Textbook Tutor to record a question on this device."
+        }
+      ]
+    ],
     "android": {
-      "package": "com.gillanigames.voicetextbooktutor"
-    }
+      "package": "com.gillanigames.voicetextbooktutor.studio",
+      "versionCode": 12,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#102d50"
+      }
+    },
+    "icon": "./assets/icon.png"
   }
 }

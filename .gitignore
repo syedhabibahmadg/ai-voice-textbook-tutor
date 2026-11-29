@@ -27,7 +27,18 @@ coverage/
 # Data and secrets
 data/raw/
 data/processed/
+*.part
+*.download
+.private/
+*.apk
+credentials.json
+local.properties
+data/logs/
 *.pdf
 *.db
 *.log
 .DS_Store
+
+# Local source archives
+*.rar
+*.zip
