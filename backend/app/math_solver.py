@@ -1,4 +1,5 @@
 """Bounded arithmetic / degree <= 2 algebra. Never evaluates user code or uses an LLM."""
+from .diagram_spec import attach_scene
 import ast
 import math
 import re
@@ -111,7 +112,16 @@ def solve(expression,language='English'):
             span=min(100,max(5,max([abs(float(v)) for v in (roots or [])]+[0])+2))
             points=[dict(x=round(-span+2*span*i/80,8),y=float(poly[0]+poly[1]*F(str(-span+2*span*i/80))+poly[2]*F(str(-span+2*span*i/80))**2)) for i in range(81)]
             graph=dict(points=points,xMin=-span,xMax=span,yMin=min(0,min(p['y'] for p in points)),yMax=max(0,max(p['y'] for p in points)),roots=[float(v) for v in (roots or [])],equation='y = '+poly_text(poly))
-        return dict(answer='\n\n'.join(f"{i+1}. {s['label']}\n{s['formula']}\n{s['detail']}" for i,s in enumerate(steps)),result=value,verified=verified,mode='local_math',notice=m[16],graph=graph,workflow=dict(kind='flow',subject='mathematics',title=m[0],complete_sections=True,steps=steps))
+        intro={'English':'We will solve this problem one step at a time. Follow the working, then check the result.','Urdu':'ہم اس سوال کو چھوٹے حصوں میں حل کریں گے۔ ہر قدم کا حساب دیکھیں، پھر جواب چیک کریں۔','Roman Urdu':'Hum is sawal ko chhote hisson mein hal karein ge. Har qadam ka hisaab dekhein, phir jawab check karein.'}[language]
+        conclusion={'English':f'The calculated result is {value}. The working above shows how we reached this result.','Urdu':f'حساب سے جواب {value} آیا ہے۔ اوپر کے قدم بتاتے ہیں کہ یہ جواب کیسے نکلا۔','Roman Urdu':f'Hisaab se jawab {value} aaya hai. Upar ke qadam batate hain ke yeh jawab kaise nikla.'}[language]
+        workflow=dict(kind='flow',subject='mathematics',title=m[0],introduction=intro,conclusion=conclusion,complete_sections=True,steps=steps)
+        attach_scene(workflow,None,{'math:calculation':{'text':expression}},language,expression)
+        if 'x' in text and text.count('=')==1:
+            lp,rp=parse(text.split('=')[0]),parse(text.split('=')[1])
+            if lp[2]==rp[2]==rp[1]==0 and lp[1].denominator==1 and 1<=lp[1]<=4 and lp[0].denominator==rp[0].denominator==1 and 0<=lp[0]<=6 and 0<=rp[0]<=12:
+                root=(rp[0]-lp[0])/lp[1]
+                if root.denominator==1 and 0<=root<=12:workflow['simulation']={'kind':'balance','mode':'calculated','values':{'coefficient':int(lp[1]),'constant':int(lp[0]),'rhs':int(rp[0]),'solution':int(root)}}
+        return dict(answer=intro+'\n\n'+'\n\n'.join(f"{i+1}. {s['label']}\n{s['formula']}\n{s['detail']}" for i,s in enumerate(steps))+'\n\n'+{'Urdu':'خلاصہ','Roman Urdu':'Khulasa'}.get(language,'Conclusion')+'\n'+conclusion,result=value,verified=verified,mode='local_math',notice=m[16],graph=graph,workflow=workflow)
     step(1,expression.strip())
     if '=' not in text:
         p=parse(text)

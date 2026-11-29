@@ -133,4 +133,36 @@ async function subjectVoiceTests(preferred){
  await action(()=>renderer.unmount());
  console.log(`PASS: ${preferred} six-subject voice test buttons -> correct recorded audio/language/book -> live lesson -> ready; no microphone permission or recording`);
 }
-(async()=>{await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();await subjectVoiceTests('English');await subjectVoiceTests('Urdu');})().catch(error=>{console.error(error);process.exit(1);});
+async function paragraphVoiceFlow(preferred){
+ language=preferred;voiceAvailable=true;spoken=[];played=[];recorder.isRecording=false;
+ workflow.introduction=preferred==='Urdu'?'یہ پہلے تعارف کا پیراگراف ہے۔':'This is the opening paragraph before the points.';
+ workflow.conclusion=preferred==='Urdu'?'یہ آخر میں خلاصے کا پیراگراف ہے۔':'This is the conclusion after all the points.';workflow.complete_sections=true;
+ let renderer;await action(()=>{renderer=create(React.createElement(App));});
+ await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await meter(-20,1000);await meter(-160,1200);
+ const said=()=>preferred==='Urdu'?played.at(-1):spoken.at(-1).text;
+ async function finish(){if(preferred==='Urdu'){await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));}else await action(()=>spoken.at(-1).onDone());}
+ assert.equal(said(),workflow.introduction);assert.equal(renderer.root.findByType('Workflow').props.stage,'introduction');assert.equal(renderer.root.findByType('Workflow').props.enabled,false);
+ await finish();assert.equal(renderer.root.findByType('Workflow').props.stage,'steps');assert.equal(renderer.root.findByType('Workflow').props.enabled,true);
+ for(let i=0;i<2;i++){let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(i);});await finish();assert.equal(await pending,true);}
+ let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onComplete();});assert.equal(said(),workflow.conclusion);assert.equal(renderer.root.findByType('Workflow').props.stage,'conclusion');
+ await finish();await pending;assert.equal(renderer.root.findByType('Workflow').props.stage,'complete');
+ assert.equal((preferred==='Urdu'?played:spoken.map(v=>v.text)).filter(v=>v===workflow.conclusion).length,1);
+ await action(()=>renderer.unmount());delete workflow.introduction;delete workflow.conclusion;delete workflow.complete_sections;
+ console.log(`PASS: ${preferred} introduction -> drawing/point narration -> conclusion exactly once`);
+}
+async function cueSynchronization(){
+ language='English';voiceAvailable=true;spoken=[];played=[];recorder.isRecording=false;
+ workflow.diagram={version:1,parts:[{id:'first',step:1,label:'First idea',shape:'rect',role:'input',x:10,y:10,w:35,h:25},{id:'second',step:2,label:'Result',shape:'rect',role:'result',x:55,y:65,w:35,h:25}],arrows:[{from:'first',to:'second',step:2,label:'Changes to',role:'process',kind:'flow',direction:'forward'}]};
+ workflow.steps[0].cues=[{text:'The first full sentence.',targets:['first']},{text:'The second full sentence.',targets:['first']}];workflow.steps[1].cues=[{text:'The final full sentence.',targets:['second']}];
+ let renderer;await action(()=>{renderer=create(React.createElement(App));});
+ await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await meter(-20,1000);await meter(-160,1200);
+ let pending,settled=false;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(0);pending.then(()=>settled=true);});
+ assert.equal(spoken.at(-1).text,'The first full sentence.');assert.deepEqual(renderer.root.findByType('Workflow').props.highlightTargets,['first']);
+ await action(()=>spoken.at(-1).onDone());assert.equal(spoken.at(-1).text,'The second full sentence.');assert.equal(settled,false,'A step must wait for all its sentence cues');
+ await action(()=>spoken.at(-1).onDone());assert.equal(await pending,true);
+ await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(1);});assert.deepEqual(renderer.root.findByType('Workflow').props.highlightTargets,['second']);assert.equal(spoken.at(-1).text,'The final full sentence.');
+ await action(()=>spoken.at(-1).onDone());assert.equal(await pending,true);
+ await action(()=>renderer.unmount());delete workflow.diagram;delete workflow.steps[0].cues;delete workflow.steps[1].cues;
+ console.log('PASS: complete sentence cues highlight the correct shared part and each step waits for every spoken chunk');
+}
+(async()=>{await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();await subjectVoiceTests('English');await subjectVoiceTests('Urdu');await paragraphVoiceFlow('English');await paragraphVoiceFlow('Urdu');await cueSynchronization();})().catch(error=>{console.error(error);process.exit(1);});

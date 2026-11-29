@@ -7,7 +7,7 @@ let clock=0,id=0,frames=new Map();
 global.requestAnimationFrame=cb=>{frames.set(++id,cb);return id;};global.cancelAnimationFrame=i=>frames.delete(i);
 const load=Module._load;
 Module._load=function(name,parent,isMain){
- if(name==='react-native')return {Modal:'Modal',SafeAreaView:'SafeAreaView',View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:v=>v}};
+ if(name==='react-native')return {Modal:'Modal',SafeAreaView:'SafeAreaView',ScrollView:'ScrollView',View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:v=>v}};
  if(name==='react-native-svg')return {__esModule:true,default:'Svg',Circle:'Circle',Path:'Path'};
  return load.call(this,name,parent,isMain);
 };
@@ -57,4 +57,18 @@ async function main(){
  await act(async()=>renderer.unmount());await act(async()=>pending.shift()(false));
  console.log('PASS: real Workflow component waits for voice, completes, fits 7 steps, zooms, replays, cancels stale callbacks and renders Urdu RTL');
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+async function paragraphs(){
+ let renderer,complete=0;const structured={...data,simulation:{kind:'computer',mode:'illustrative'},diagram:{version:1,parts:[{id:'a',label:'Start',shape:'rect',role:'input',step:1,x:10,y:10,w:35,h:25},{id:'b',label:'Finish',shape:'rect',role:'result',step:2,x:55,y:65,w:35,h:25}],arrows:[]},introduction:'A real introductory paragraph.',conclusion:'A real concluding paragraph.',steps:data.steps.map((s,i)=>({...s,label:`${i+1}. ${s.label}`}))};
+ const props={data:structured,stage:'introduction',session:90,enabled:false,onStep:async()=>true,onComplete:async()=>{complete++;},onReplay:()=>{}};
+ await act(async()=>{renderer=create(React.createElement(Workflow,props));});
+ assert(text(renderer.root).includes(structured.introduction));assert(!text(renderer.root).includes(structured.conclusion));assert.equal(renderer.root.findAllByType('Svg').length,0,'No drawing before introduction finishes');
+ await act(async()=>renderer.update(React.createElement(Workflow,{...props,stage:'steps',enabled:true,session:91})));
+ assert(!text(renderer.root).includes(structured.conclusion));
+ assert(renderer.root.findAllByType('View').some(n=>n.props.accessibilityLabel==='Shared topic canvas'),'A simulation must not hide progressive drawing');assert(!text(renderer.root).includes('Pause animation'));
+ await until(()=>complete===1);
+ await act(async()=>renderer.update(React.createElement(Workflow,{...props,stage:'conclusion',enabled:true,session:91})));
+ assert(text(renderer.root).includes(structured.conclusion));assert(!text(renderer.root).includes('1. 1.'));
+ await act(async()=>renderer.unmount());
+ console.log('PASS: introductory paragraph before drawing, conclusion after points and no double numbering');
+}
+paragraphs().then(main).catch(error=>{console.error(error);process.exitCode=1;});

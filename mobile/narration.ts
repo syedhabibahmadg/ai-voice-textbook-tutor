@@ -12,3 +12,9 @@ export function narrationChunks(text:string,limit=1800):string[]{
  }
  if(rest)chunks.push(rest);return chunks;
 }
+
+export function stepLabel(text:string){return plainText(text).replace(/^(?:\s*\d+[.)۔]\s*)+/,'').trim();}
+export function lessonConclusion(text:string){
+ const match=plainText(text).match(/(?:^|\n)\s*(?:Conclusion|Summary|Recap|خلاصہ|نتیجہ|Khulasa|Natija)\s*[:：]?\s*(?:\n|$)([\s\S]*)/i);
+ return match?match[1].trim():'';
+}

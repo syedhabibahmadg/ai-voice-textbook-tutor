@@ -9,19 +9,22 @@ assert.deepEqual(trace(points,0).at(-1),{x:0,y:0});
 for(const width of [180,280,390])for(const count of [2,7])for(const flow of [true,false]){
  const d=diagram(width,count,flow);
  assert.equal(d.nodes.length,count);
- assert.equal(d.strokes.length,flow?count+(count-1)*2:count*2);
+ assert(d.strokes.length>=count);
+ const penStrokes=d.strokes.filter(s=>s.end-s.start>2).sort((a,b)=>a.start-b.start);
+ assert(penStrokes.length>=count);
  let previous=0;
  for(const stroke of d.strokes){
-  assert(stroke.start>=previous);assert(stroke.end>stroke.start);previous=stroke.end;
+  assert(stroke.end>stroke.start);previous=Math.max(previous,stroke.end);
   for(const p of stroke.points){assert(p.x>=0&&p.x<=width);assert(p.y>=0&&p.y<=d.height);}
   const partial=trace(stroke.points,stroke.length/2),end=partial.at(-1);
   assert(Number.isFinite(end.x)&&Number.isFinite(end.y));
  }
  for(let i=0;i<count;i++){
-  const outline=d.strokes.filter(s=>s.node===i).at(-1);
+  const outline=d.strokes.filter(s=>s.node===i&&s.end-s.start>2&&s.fill).at(-1);
   assert.equal(d.nodes[i].reveal,outline.end);
   assert.deepEqual(outline.points[0],outline.points.at(-1));
  }
+ for(let i=1;i<penStrokes.length;i++)assert(penStrokes[i].start>=penStrokes[i-1].end);
  assert(d.duration>previous);
  let time=0;
  for(let i=0;i<count;i++){

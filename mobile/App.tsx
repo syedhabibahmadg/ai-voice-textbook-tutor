@@ -3,14 +3,14 @@ import MathLab from './MathLab';
 import MathPlot,{Graph} from './MathPlot';
 import Home from './Home';
 import * as FileSystem from 'expo-file-system/legacy';
-import Workflow,{WorkflowData} from './Workflow';
+import Workflow,{WorkflowData,LessonStage} from './Workflow';
 import {StatusBar} from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Linking, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorderState, useAudioRecorder, useAudioPlayer, useAudioPlayerStatus } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { voiceActivity } from './voiceActivity';
-import { narrationChunks,plainText,lessonIntroduction } from './narration';
+import { narrationChunks,plainText,lessonIntroduction,lessonConclusion } from './narration';
 import { retryVoice } from './voiceRetry';
 import {AudioQueue} from './audioQueue';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -35,6 +35,8 @@ export default function App() {
  const voiceTextOnly=useRef(false);
  const [showText,setShowText]=useState(false);
  const speech=useRef({sentences:[] as string[],index:0,epoch:0,language:'en',waiting:false,resolve:null as ((value:boolean)=>void)|null,abort:null as AbortController|null,timer:null as ReturnType<typeof setTimeout>|null});
+ const [highlightTargets,setHighlightTargets]=useState<string[]>([]);
+ const [lessonStage,setLessonStage]=useState<LessonStage>('idle');
  const [lessonSession,setLessonSession]=useState(0),[lessonActive,setLessonActive]=useState(false);
  const lessonEpoch=useRef(0);
  const replayStarting=useRef(false);
@@ -96,7 +98,7 @@ export default function App() {
   settleNarration(false);edgeSpeaking.current=false;voicePlayer.pause();setSpeechState('Stopped');
   return Speech.stop();
  }
- function stopLesson(){lessonEpoch.current++;setLessonActive(false);preparedAudio.current.clear();stopNarration();}
+ function stopLesson(){setHighlightTargets([]);setLessonStage('idle');lessonEpoch.current++;setLessonActive(false);preparedAudio.current.clear();stopNarration();}
  function endConversation(){
   setBusy(false);
   micWanted.current=false;setMicEnabled(false);
@@ -144,7 +146,7 @@ export default function App() {
     const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:previous.question,language:chosen,history:[]},controller.signal);
     if(change!==contextEpoch.current||controller.signal.aborted)return;
     if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-    setAnswers([{question:previous.question,result}]);setShowText(true);
+    setAnswers([{question:previous.question,result}]);setShowText(false);
    }
   }catch(error){if(change===contextEpoch.current&&!controller.signal.aborted)setError((error as Error).message);}
   finally{if(change===contextEpoch.current)setBusy(false);}
@@ -185,7 +187,7 @@ export default function App() {
    const result:Answer=await api('/api/v1/chat',{grade,subject,textbook:book.id,chapter:chapter?.id??null,query:question,language,history:answers.slice(-4).map(a=>a.question)},signal);
    if(!valid())return;
    if(typeof result.answer!=='string'||!Array.isArray(result.citations))throw new Error('Unexpected tutor response.');
-   setAnswers(x=>[...x,{question,result}]);setShowText(true);setBusy(false);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':result.provider==='local_math'?'Verified local calculation':'Textbook Search Mode');voice.current.processing=false;
+   setAnswers(x=>[...x,{question,result}]);setShowText(false);setBusy(false);setVoicePhase('Speaking');setAiLabel(result.provider==='groq'?'Groq AI Connected':result.provider==='ollama'?'Local Model Connected':result.provider==='local_math'?'Verified local calculation':'Textbook Search Mode');voice.current.processing=false;
    await speakAnswer(result.answer,result.workflow);
   }catch(e){if(valid()){endConversation();setError((e as Error).message);}}
   finally{voice.current.processing=false;setTranscribing(false);setBusy(false);}
@@ -253,7 +255,7 @@ export default function App() {
  function prepareStep(workflow:WorkflowData,index:number){
   if((language!=='Urdu'&&!englishCloud.current)||voiceTextOnly.current)return;
   const step=workflow.steps[index];if(!step)return;
-  const text=narrationChunks(step.explanation??`${step.label}. ${step.detail}`)[0];
+  const text=narrationChunks(step.cues?.[0]?.text??step.explanation??`${step.label}. ${step.detail}`)[0];
   if(text)voiceClip(text,false).catch(()=>{});
  }
  async function hasDeviceEnglish(){
@@ -284,6 +286,8 @@ export default function App() {
  async function speakAnswer(text:string,workflow?:WorkflowData|null){
   voiceTextOnly.current=false;setTextLesson(false);
   stopLesson();const session=lessonEpoch.current,conversationEpoch=voice.current.epoch;
+  const intro=workflow?(workflow.introduction??(workflow.complete_sections?lessonIntroduction(text):'')):'';
+  if(intro)setLessonStage('introduction');
   if(language!=='Urdu'){
    englishCloud.current=!await hasDeviceEnglish();
    if(session!==lessonEpoch.current||!voice.current.active)return;
@@ -293,9 +297,9 @@ export default function App() {
   if(!voice.current.active||conversationEpoch!==voice.current.epoch||session!==lessonEpoch.current)return;
   if(workflow){
    prepareStep(workflow,0);
-   if(workflow.complete_sections){const intro=lessonIntroduction(text);if(intro&&!await narrate(intro))return;}
+   if(intro&&!await narrate(intro))return;
    if(session!==lessonEpoch.current||!voice.current.active)return;
-   setLessonSession(session);setLessonActive(true);return;
+   setLessonStage('steps');setLessonSession(session);setLessonActive(true);return;
   }
   if(await narrate(text))await resumeListening(session);
  }
@@ -312,14 +316,21 @@ export default function App() {
   if(session!==lessonEpoch.current||!voice.current.active)return false;
   const step=workflow.steps[index];
   prepareStep(workflow,index+1);
-  const okay=await narrate(step.explanation??`${step.label}. ${step.detail}`);
-  return okay&&session===lessonEpoch.current&&voice.current.active;
+  const cues=step.cues?.length?step.cues:[{text:step.explanation??`${step.label}. ${step.detail}`,targets:[]}];
+  for(let i=0;i<cues.length;i++){
+   if(session!==lessonEpoch.current||!voice.current.active)return false;
+   setHighlightTargets(cues[i].targets);
+   if(cues[i+1]&&(language==='Urdu'||englishCloud.current)&&!voiceTextOnly.current)voiceClip(narrationChunks(cues[i+1].text)[0],false).catch(()=>{});
+   if(!await narrate(cues[i].text))return false;
+  }
+  return session===lessonEpoch.current&&voice.current.active;
  }
  async function completeLesson(text:string,session:number,workflow?:WorkflowData){
   if(session!==lessonEpoch.current||!voice.current.active)return;
   // When all numbered paragraphs were spoken verbatim, do not repeat the whole answer.
-  const closing=workflow?.complete_sections?(language==='Urdu'?'پورا خاکہ تیار ہے۔ آپ کسی حصے پر دباکر اسے بڑا دیکھ سکتے ہیں۔':'The full diagram is ready. Tap any step to inspect it.'):text;
-  if(await narrate(closing))await resumeListening(session);
+  const closing=workflow?.conclusion||lessonConclusion(text)||(workflow?.complete_sections?(language==='Urdu'?'پورا خاکہ تیار ہے۔ آپ کسی حصے پر دباکر اسے بڑا دیکھ سکتے ہیں۔':'The full diagram is ready. Tap any step to inspect it.'):text);
+  setHighlightTargets([]);setLessonStage('conclusion');
+  if(await narrate(closing)){setLessonStage('complete');await resumeListening(session);}
  }
  async function replayLesson(){
   const latest=answers[answers.length-1]?.result;if(!latest?.workflow)return;
@@ -430,7 +441,7 @@ export default function App() {
   {screen==='welcome'&&<Button title={language==='Urdu'?'Math · سوال حل کریں':'Math · Solve & draw'} onPress={()=>{setError('');setScreen('math');}}/>}
   {screen==='welcome'&&<Button title={language==='Urdu'?'تمام subjects کا voice test':'Test voice lessons'} onPress={()=>{setError('');setScreen('tests');}}/>}
   {screen==='tests'&&<VoiceTests language={language} busy={busy} onTest={openVoiceTest}/>}
-  {screen==='math'&&<MathLab language={language} request={api} onNarrate={mathNarration} onStop={()=>{endConversation();voiceTextOnly.current=false;setTextLesson(false);}}/>}
+  {screen==='math'&&<MathLab narrationPlaying={speechState==='Playing'&&((language==='Urdu'||englishCloud.current)?voicePlayback.playing:true)} language={language} request={api} onNarrate={mathNarration} onStop={()=>{endConversation();voiceTextOnly.current=false;setTextLesson(false);}}/>}
   {screen==='settings' && <><View style={s.card}><Text style={s.question}>Tutor language</Text><Text style={s.muted}>Choose how your tutor replies. Saved on this phone.</Text>{['English','Urdu','Roman Urdu'].map(l=><Pressable key={l} accessibilityRole="radio" accessibilityState={{checked:language===l}} accessibilityLabel={l} style={[s.languageOption,language===l&&s.languageSelected]} onPress={()=>chooseLanguage(l)}><Text style={s.body}>{l}</Text><Text style={s.question}>{language===l?'✓':'○'}</Text></Pressable>)}</View><Text style={s.body}>Server Connection Settings</Text><Text style={s.muted}>Start start_server.bat on your laptop, then enter its displayed URL. Use the same trusted Wi-Fi.</Text><TextInput accessibilityLabel="Server URL" placeholder="http://192.168.1.5:8000" style={s.input} value={serverDraft} onChangeText={setServerDraft} autoCapitalize="none" autoCorrect={false} keyboardType="url"/><Text accessibilityLiveRegion="polite" style={s.muted}>{connection}</Text><Button title="Test connection and save" disabled={busy} onPress={connectServer}/><Button title="Reconnect saved server" disabled={busy||!base} onPress={async()=>{setBusy(true);setError('');try{const health=await api('/health');if(health.status!=='ok')throw new Error('Unexpected health response');}catch(e){setError((e as Error).message);}finally{setBusy(false);}}}/><Text style={s.muted}>The address is stored only on this device. Transcription sends recorded audio through your laptop to Groq. Device speech output requires an installed compatible voice.</Text></>}
   {busy && <ActivityIndicator accessibilityLabel="Loading"/>}
   {!!voiceIssue&&<View style={s.card}><Text accessibilityRole="alert" style={s.body}>{voiceIssue}</Text><Button title={language==='Urdu'?'آواز دوبارہ چلائیں':'Retry voice'} onPress={retryFailedVoice}/><Button title={language==='Urdu'?'ابھی لکھا ہوا جواب پڑھیں':'Continue without voice'} onPress={continueTextLesson}/></View>}
@@ -449,7 +460,7 @@ export default function App() {
   })}{!busy&&!error&&!items.length&&<Text style={s.body}>No indexed content yet. Ask the maintainer to run ingestion.</Text>}</>}
   {screen==='chat'&&<>
 
-   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{speechState==='Preparing voice'?(language==='Urdu'?'آواز تیار ہو رہی ہے…':'Preparing voice…'):voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} narrationPlaying={speechState==='Playing'&&((language==='Urdu'||englishCloud.current)?voicePlayback.playing:true)} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession,currentWorkflow)} onReplay={replayLesson} onReadStep={index=>readTextAloud(currentWorkflow.steps[index].explanation??currentWorkflow.steps[index].detail)}/></>}
+   {currentWorkflow&&<><View style={s.top}><Text accessibilityLiveRegion="polite" style={s.question}>{speechState==='Preparing voice'?(language==='Urdu'?'آواز تیار ہو رہی ہے…':'Preparing voice…'):voicePhase}</Text><Button title={voiceActive?'End conversation':'Talk again'} onPress={toggleConversation}/></View><Workflow highlightTargets={highlightTargets} stage={lessonStage} data={currentWorkflow} urdu={language==='Urdu'} session={lessonSession} enabled={lessonActive} narrationPlaying={speechState==='Playing'&&((language==='Urdu'||englishCloud.current)?voicePlayback.playing:true)} onStep={index=>explainStep(currentWorkflow,index,lessonSession)} onComplete={()=>completeLesson(answers[answers.length-1].result.answer,lessonSession,currentWorkflow)} onReplay={replayLesson} onReadStep={index=>readTextAloud(currentWorkflow.steps[index].explanation??currentWorkflow.steps[index].detail)}/></>}
    {answers.length>0&&answers[answers.length-1].result.graph&&!lessonActive&&<MathPlot graph={answers[answers.length-1].result.graph!} session={lessonSession} language={language}/>}
    {!currentWorkflow&&<View style={s.voicePanel}>
     <Text style={s.voiceEyebrow}>YOUR VOICE CLASSROOM</Text>

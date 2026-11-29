@@ -38,3 +38,7 @@ data/logs/
 *.db
 *.log
 .DS_Store
+
+# Local source archives
+*.rar
+*.zip
