@@ -1,0 +1,17 @@
+**/.env
+**/.env.*
+**/__pycache__
+**/*.rar
+**/*.zip
+**/node_modules
+.venv
+.git
+.private
+mobile/*
+outputs
+data
+!deployment/catalog.sqlite3
+evaluation
+docs
+.venv-retrieval
+**/*.log

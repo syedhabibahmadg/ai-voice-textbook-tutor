@@ -3,6 +3,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .venv/
+.venv-retrieval/
 venv/
 .env
 .env.*
@@ -42,3 +43,8 @@ data/logs/
 # Local source archives
 *.rar
 *.zip
+
+# Local renders, reports and working datasets
+/outputs/
+/evaluation/*
+!/evaluation/README.md

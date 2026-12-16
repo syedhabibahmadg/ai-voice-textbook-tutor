@@ -28,7 +28,7 @@ def main():
            'TUTOR_SIGNING_STORE_FILE':str(keystore), 'TUTOR_SIGNING_STORE_PASSWORD':signing['store_password'],
            'TUTOR_SIGNING_KEY_PASSWORD':signing['key_password'], 'TUTOR_SIGNING_KEY_ALIAS':signing['alias'],
            'NODE_ENV':'production', 'CI':'1'}
-    env.pop('EXPO_PUBLIC_API_URL', None)
+    # EXPO_PUBLIC_API_URL embeds the verified hosted test endpoint when configured.
     env['JAVA_TOOL_OPTIONS'] = '-Djdk.tls.client.protocols=TLSv1.2 -Dhttps.protocols=TLSv1.2 -XX:+UnlockDiagnosticVMOptions -XX:-UseAES -XX:-UseAESIntrinsics -XX:-UseGHASHIntrinsics -XX:UseAVX=0'
     sdk = Path(env.get('ANDROID_HOME', str(Path(os.environ['LOCALAPPDATA']) / 'Android/Sdk')))
     if not (sdk / 'platform-tools/adb.exe').exists():
@@ -77,7 +77,7 @@ def main():
     installed_gradle=ROOT.parent / 'work/tools/gradle-8.14.3/bin/gradle.bat'
     gradle_command=str(installed_gradle) if installed_gradle.exists() else 'gradlew.bat'
     run(['cmd','/c',gradle_command,'assembleRelease','--no-daemon','--console=plain','--max-workers=2',
-         '-PreactNativeArchitectures=arm64-v8a,armeabi-v7a,x86_64'],cwd=build_mobile / 'android',env=env)
+         '-PreactNativeArchitectures='+os.getenv('TUTOR_ANDROID_ARCHITECTURES','arm64-v8a,armeabi-v7a,x86_64,x86')],cwd=build_mobile / 'android',env=env)
     source = build_mobile / 'android/app/build/outputs/apk/release/app-release.apk'
     destination = Path(os.getenv('TUTOR_APK_OUTPUT', str(ROOT.parent / 'outputs'))) / ('Tutor-Studio-v'+json.loads((MOBILE/'app.json').read_text())['expo']['version']+'.apk')
     destination.parent.mkdir(parents=True,exist_ok=True)

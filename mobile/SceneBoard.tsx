@@ -22,10 +22,11 @@ export default function SceneBoard({quiz=true,scene,time,selected,targets=[],exp
   const tick=(now:number)=>{if(!start)start=now;const p=Math.min(1,(now-start)/520),ease=1-Math.pow(1-p,3);const value={x:from.x+(tx-from.x)*ease,y:from.y+(ty-from.y)*ease,w:from.w+(w-from.w)*ease,h:from.h+(h-from.h)*ease};cameraRef.current=value;setCamera(value);if(p<1)frame=requestAnimationFrame(tick);};
   frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame);
  },[tx,ty,w,h,session]);
+ const activeNode=scene.diagram.nodes[scene.strokes.find(s=>time>=s.start&&time<s.end)?.node??selected];
  const fit=!!scene.vertical&&finished&&overview&&!inspect;
- const scale=fit?Math.min(width/scene.width,height/scene.height):scene.vertical?width/scene.width:Math.min(width/camera.w,height/camera.h),left=fit?(width-scene.width*scale)/2:scene.vertical?0:(width-camera.w*scale)/2-camera.x*scale,top=fit?(height-scene.height*scale)/2:scene.vertical?0:(height-camera.h*scale)/2-camera.y*scale;
+ const scale=fit?Math.min(width/scene.width,height/scene.height):scene.vertical?Math.min(width/scene.width,(height-20)/((activeNode?.height??250)+50)):Math.min(width/camera.w,height/camera.h),left=fit?(width-scene.width*scale)/2:scene.vertical?(width-scene.width*scale)/2:(width-camera.w*scale)/2-camera.x*scale,top=fit?(height-scene.height*scale)/2:scene.vertical?0:(height-camera.h*scale)/2-camera.y*scale;
  const follow=scene.strokes.find(s=>time>=s.start&&time<s.end)?.node??selected;
- useEffect(()=>{if(scene.vertical)scroll.current?.scrollTo?.({y:fit?0:Math.max(0,(scene.diagram.nodes[follow]?.y??0)*scale-45),animated:true});},[follow,scale,session,scene,fit]);
+ useEffect(()=>{if(scene.vertical)scroll.current?.scrollTo?.({y:fit?0:Math.max(0,(scene.diagram.nodes[follow]?.y??0)*scale-10),animated:true});},[follow,scale,session,scene,fit]);
  const highlighted=(partId?:string,arrowId?:number)=>{
   if(partId)return ids.includes(partId);
   if(arrowId!==undefined){const a=scene.spec.arrows[arrowId];return ids.includes(a.from)||ids.includes(a.to);}

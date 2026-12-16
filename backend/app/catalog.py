@@ -6,16 +6,22 @@ import sqlite3
 from functools import lru_cache
 from collections import Counter
 from contextlib import closing
+from contextvars import ContextVar
 from rag.ingest import connect, MANIFEST
 
 def books():
     with closing(connect()) as db:
         indexed = {r['id']: json.loads(r['metadata']) for r in db.execute('SELECT * FROM books')}
-    return [indexed.get(b['id'], b) for b in json.loads(MANIFEST.read_text(encoding='utf8'))]
+    # The shared manifest can carry counts from another machine. Only the
+    # local SQLite catalog can establish that this server has indexed a book.
+    return [indexed.get(b['id'], {**b, 'chunk_count': 0, 'status': 'awaiting_download'})
+            for b in json.loads(MANIFEST.read_text(encoding='utf8'))]
 
 STOP = set('what is are the a an of in explain how why does do and to it kya hai hain ka ki ke ko mujhe samjhao tell me about please can you could would i want know understand give describe definition define briefly detail details with example examples from this that book textbook chapter according hota hoti hote kis kise kon sa se tha thi they their was were who which for on as at by be its meaning means difference between کیا ہے ہیں کیسے بتائیں کے بارے میں ہوتا ہوتی ہوتے ہو مجھے سمجھاؤ ذرا آسان لفظوں کس کون ہوئی'.split())
 ALIASES = {'کمپیوٹر':'computer','ہارڈویئر':'hardware','سافٹویئر':'software','میموری':'memory','الگورتھم':'algorithm','آکسیجن':'oxygen','ہائیڈروجن':'hydrogen','توانائی':'energy','ایٹم':'atom','کیمیائی':'chemical'}
 
+ALIASES.update({'گھر میں استعمال':'household appliances','آلات':'devices','استعمال':'used','گیس':'gas','بڑھنے':'increase','سطح':'surface','پانی':'water'})
+ALIASES.update({'ضرب':'multiplication','تقسیم':'division','فیصد':'percentage','مجموعہ':'sum','تفریق':'subtraction','مربع':'square'})
 ALIASES.update({'حضرت':'Hazrat','محمد':'Muhammad','پیدائش':'birth','شہر':'city','سافٹ ویئر':'software','ڈیولپمنٹ':'development','مختلط عدد':'complex number','طبعی مقدار':'physical quantity','زندگی':'life','تین':'three','ڈومین':'domain'})
 
 def stem(word):
@@ -38,15 +44,37 @@ def normalize_text(text):
         text=text.replace(phrase,'ionization energy')
     text=re.sub(r'(?i)ionisation','ionization',text)
     for original, replacement in ALIASES.items(): text=text.replace(original,replacement)
+    text=re.sub(r'\bgui\b','GUI graphical user interface',text,flags=re.I)
     return text.lower()
 
 def tokens(text):
     return {stem(t) for t in re.findall(r'\w+',normalize_text(text)) if t not in STOP}
 
+_retrieval_diagnostics = ContextVar('retrieval_diagnostics', default=None)
+
+
+def retrieval_diagnostics():
+    return _retrieval_diagnostics.get() or {'mode': 'lexical', 'degraded': False}
+
+
 def search(query, book_id, chapter=None, limit=5):
+    provider = os.getenv('TUTOR_RETRIEVAL_PROVIDER', 'legacy').strip().lower()
+    if provider == 'pinecone':
+        from rag.hybrid import search as hybrid_search
+        hits, diagnostics = hybrid_search(query, book_id, chapter, limit, lexical_search)
+        _retrieval_diagnostics.set(diagnostics)
+        return hits
+    if provider not in ('legacy', 'lexical'):
+        raise ValueError('Unknown TUTOR_RETRIEVAL_PROVIDER')
     if os.getenv('TUTOR_EMBED_MODEL'):
         from rag.vectors import search as semantic_search
+        _retrieval_diagnostics.set({'mode': 'semantic', 'degraded': False})
         return semantic_search(query, book_id, chapter, limit)
+    _retrieval_diagnostics.set({'mode': 'lexical', 'degraded': False})
+    return lexical_search(query, book_id, chapter, limit)
+
+
+def lexical_search(query, book_id, chapter=None, limit=5):
     # Unicode lexical fallback works without keys, model downloads or paid services.
     terms = tokens(query)
     with closing(connect()) as db:
@@ -57,12 +85,19 @@ def search(query, book_id, chapter=None, limit=5):
         selected=[i for i,r in enumerate(rows) if r['chapter']==chapter]
         rows=[rows[i] for i in selected];counts=[counts[i] for i in selected];lengths=[lengths[i] for i in selected]
         average=sum(lengths)/max(len(lengths),1)
+    words=re.findall(r'\w+',normalize_text(query))
+    phrases=[a+' '+b for a,b in zip(words,words[1:]) if min(len(a),len(b))>=3 and a not in STOP and b not in STOP]
     ranked = []
     frequencies = {term: sum(term in c for c in counts) for term in terms}
     for row, count, length in zip(rows, counts, lengths):
         overlap = terms & count.keys()
         if len(overlap) >= (1 if len(terms)<=3 else 2):
             score = sum(math.log(1 + (len(rows) - frequencies[t] + 0.5) / (frequencies[t] + 0.5)) * count[t] * 2.2 / (count[t] + 1.2 * (0.25 + 0.75 * length / max(average, 1))) for t in overlap)
+            score+=sum(6 for phrase in phrases if phrase in row['text'].lower())
+            # Match printed vector magnitudes even when OCR drops spaces.
+            compact=re.sub(r'\s+', '',row['text']).casefold()
+            for magnitude in re.findall(r'\|[a-z]\s*[+-]\s*[a-z]\|',query,re.I):
+                if re.sub(r'\s+', '',magnitude).casefold() in compact:score+=18
             if row['page']<=3: score*=0.3
             if re.search(r'(?i)(?:\b(?:what is|define|what are|explain|kya|tell me about)\b|کیا|بتائیں)', query):
                 phrase = r'\s+'.join(re.escape(t) for t in re.findall(r'\w+', normalize_text(query)) if t not in STOP)

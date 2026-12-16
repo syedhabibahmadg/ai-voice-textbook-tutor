@@ -23,9 +23,11 @@ Module._load=function(name,parent,isMain){
  if(name==='expo-status-bar')return {StatusBar:'StatusBar'};
  if(name==='expo-speech')return Speech;
  if(name==='expo-audio')return {AudioModule:{requestRecordingPermissionsAsync:async()=>{micPermissions++;return {granted:true};}},RecordingPresets:{HIGH_QUALITY:{android:{}}},setAudioModeAsync:async()=>{},useAudioRecorder:()=>recorder,useAudioRecorderState:()=>{const [state,set]=React.useState({metering:-160});meterSetter=set;return state;},useAudioPlayer:()=>player,useAudioPlayerStatus:()=>{const [state,set]=React.useState({didJustFinish:false});statusSetter=set;return state;}};
- if(name==='@react-native-async-storage/async-storage')return {__esModule:true,default:{multiGet:async()=>[['server','http://127.0.0.1:8001'],['language',language]],setItem:async()=>{}}};
+ if(name==='@react-native-async-storage/async-storage')return {__esModule:true,default:{multiGet:async()=>[['server','http://127.0.0.1:8001'],['language',language]],getItem:async()=>null,setItem:async()=>{}}};
  if(name==='./server')return {normalizeServer:v=>v,transcribeAudio:async(...args)=>{transcriptions.push(args);return 'Explain the process';},requestServer:async(base,url,body)=>{
   if(url.startsWith('/api/v1/ai/status'))return {};
+  if(url==='/api/v1/grades')return [9,10,11,'12'];
+  if(url.startsWith('/api/v1/subjects'))return ['Computer'];
   if(url.startsWith('/api/v1/textbooks'))return [{id:'book',title:'Computer.pdf',status:'ready',chunk_count:30}];
   if(url.startsWith('/api/v1/chapters'))return [{id:'1',page_start:1,page_end:10}];
   if(url==='/api/v1/chat'){chatRequests.push(body);return localeResults&&body.language==='Urdu'?{...answer,answer:'یہ پورا جواب ہے۔',workflow:{...workflow,title:'آسان خاکہ'}}:answer;}
@@ -40,6 +42,7 @@ const flush=async()=>{for(let i=0;i<20;i++)await Promise.resolve();};
 async function action(fn){await act(async()=>{await fn();await flush();});}
 function press(renderer,label){const button=renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel===label);assert(button,'Missing control '+label);return button.props.onPress();}
 async function meter(level,advance){now+=advance;await action(()=>meterSetter({metering:level}));}
+async function askByVoice(){await meter(-20,1000);await meter(-20,150);await meter(-20,150);await meter(-160,1200);}
 async function run(preferred,cloudEnglish=false){
  voiceAvailable=!cloudEnglish;
  language=preferred;spoken=[];synth=[];played=[];recorder.isRecording=false;
@@ -48,7 +51,7 @@ async function run(preferred,cloudEnglish=false){
  await action(()=>press(renderer,'Computer · Ready to talk'));
  await action(()=>press(renderer,'Talk about the whole book'));
  await action(()=>press(renderer,'Start voice conversation'));
- await meter(-20,1000);await meter(-160,1200);
+ await askByVoice();
  let board=renderer.root.findByType('Workflow');assert(board.props.enabled);
  let pending;await action(()=>{pending=board.props.onStep(0);});
  assert.equal(preferred==='Urdu'||cloudEnglish?played.at(-1):spoken.at(-1).text,'First. First explanation');
@@ -85,7 +88,7 @@ async function recovery(){
  let renderer;await action(()=>{renderer=create(React.createElement(App));});
  await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));
  await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));
- await meter(-20,1000);await meter(-160,1200);
+ await askByVoice();
  workflow.steps[0].explanation='First explanation. This complete section must be spoken, not only its label.';
  let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(0);});assert(renderer.root.findByType('Workflow').props.enabled,'Voice failure must preserve lesson');
  forceVoiceFailure=false;await action(()=>press(renderer,'Retry voice'));assert.equal(played.at(-1),workflow.steps[0].explanation);await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));assert.equal(await pending,true);
@@ -98,10 +101,11 @@ async function recovery(){
 async function languageSwitch(){
  language='Urdu';localeResults=true;recorder.isRecording=false;
  let renderer;await action(()=>{renderer=create(React.createElement(App));});
- await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await meter(-20,1000);await meter(-160,1200);
+ await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await askByVoice();
  assert.equal(renderer.root.findByType('Workflow').props.data.title,'آسان خاکہ');
  await action(()=>press(renderer,'Settings'));await action(()=>press(renderer,'English'));await action(()=>press(renderer,'Back'));
  assert.equal(renderer.root.findByType('Workflow').props.data.title,'Process');assert.equal(renderer.root.findByType('Workflow').props.enabled,false);
+ await action(()=>press(renderer,'Show response text'));
  let reading;await action(()=>{reading=press(renderer,'Read full answer');});assert.equal(spoken.at(-1).text,answer.answer);await action(()=>spoken.at(-1).onDone());await reading;assert.equal(recorder.isRecording,false,'Reading a complete answer must not open the microphone');
  await action(()=>renderer.unmount());localeResults=false;
  console.log('PASS: Urdu -> English regenerates answer/diagram; full-answer playback works without opening microphone');
@@ -110,9 +114,9 @@ async function subjectVoiceTests(preferred){
  language=preferred;localeResults=false;voiceAvailable=true;spoken=[];played=[];recorder.isRecording=false;
  const permissionCount=micPermissions;let renderer;
  await action(()=>{renderer=create(React.createElement(App));});
- await action(()=>press(renderer,preferred==='Urdu'?'تمام subjects کا voice test':'Test voice lessons'));
+ await action(()=>renderer.root.findByType('Home').props.onDemo());
  for(const subject of ['Biology','Chemistry','Physics','English','Math','Computer']){
-  await action(()=>press(renderer,`Test ${subject} voice`));
+  await action(()=>press(renderer,`Play ${subject} demo`));
   const url=new URL(downloads.at(-1));assert.equal(url.searchParams.get('subject'),subject);assert.equal(url.searchParams.get('language'),preferred);assert.equal(url.searchParams.get('grade'),'11');
   assert.equal(recorder.isRecording,false);assert.equal(micPermissions,permissionCount);
   await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));
@@ -124,12 +128,12 @@ async function subjectVoiceTests(preferred){
   let ending;await action(()=>{ending=renderer.root.findByType('Workflow').props.onComplete();});await finish();await ending;
   assert.equal(recorder.isRecording,false,'Test completion must not open microphone');
   assert.equal(micPermissions,permissionCount,'Sample tests must not request microphone permission');
-  assert.equal(renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel===(preferred==='Urdu'?`${subject} کا voice test`:`Test ${subject} voice`)).props.disabled,false,'Test button must be ready again');
+  assert.equal(renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel===(preferred==='Urdu'?'ڈیمو چلائیں':'Play demo')).props.disabled,false,'Demo button must be ready again');
   assert(!renderer.root.findAllByType('Pressable').some(n=>n.props.accessibilityLabel==='Turn microphone on'));
-  await action(()=>press(renderer,preferred==='Urdu'?'دوسرے subject کا ٹیسٹ':'Test another subject'));
+  await action(()=>press(renderer,preferred==='Urdu'?'ڈیمو سبق دیکھیں':'Try a demo lesson'));
  }
- await action(()=>press(renderer,'Test class 12'));
- assert.equal(renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Test Math voice').props.disabled,true);
+ await action(()=>press(renderer,'Class 12 demos'));
+ assert(!renderer.root.findAllByType('Pressable').some(n=>n.props.accessibilityLabel==='Play Math demo'));
  await action(()=>renderer.unmount());
  console.log(`PASS: ${preferred} six-subject voice test buttons -> correct recorded audio/language/book -> live lesson -> ready; no microphone permission or recording`);
 }
@@ -138,11 +142,13 @@ async function paragraphVoiceFlow(preferred){
  workflow.introduction=preferred==='Urdu'?'یہ پہلے تعارف کا پیراگراف ہے۔':'This is the opening paragraph before the points.';
  workflow.conclusion=preferred==='Urdu'?'یہ آخر میں خلاصے کا پیراگراف ہے۔':'This is the conclusion after all the points.';workflow.complete_sections=true;
  let renderer;await action(()=>{renderer=create(React.createElement(App));});
- await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await meter(-20,1000);await meter(-160,1200);
+ await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await askByVoice();
  const said=()=>preferred==='Urdu'?played.at(-1):spoken.at(-1).text;
  async function finish(){if(preferred==='Urdu'){await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));}else await action(()=>spoken.at(-1).onDone());}
  assert.equal(said(),workflow.introduction);assert.equal(renderer.root.findByType('Workflow').props.stage,'introduction');assert.equal(renderer.root.findByType('Workflow').props.enabled,false);
- await finish();assert.equal(renderer.root.findByType('Workflow').props.stage,'steps');assert.equal(renderer.root.findByType('Workflow').props.enabled,true);
+ await finish();assert.equal(renderer.root.findByType('Workflow').props.stage,'introduction','Voice completion alone must not skip the drawing');
+ await action(()=>renderer.root.findByType('Workflow').props.onIntroComplete());
+ assert.equal(renderer.root.findByType('Workflow').props.stage,'steps');assert.equal(renderer.root.findByType('Workflow').props.enabled,true);
  for(let i=0;i<2;i++){let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(i);});await finish();assert.equal(await pending,true);}
  let pending;await action(()=>{pending=renderer.root.findByType('Workflow').props.onComplete();});assert.equal(said(),workflow.conclusion);assert.equal(renderer.root.findByType('Workflow').props.stage,'conclusion');
  await finish();await pending;assert.equal(renderer.root.findByType('Workflow').props.stage,'complete');
@@ -155,7 +161,7 @@ async function cueSynchronization(){
  workflow.diagram={version:1,parts:[{id:'first',step:1,label:'First idea',shape:'rect',role:'input',x:10,y:10,w:35,h:25},{id:'second',step:2,label:'Result',shape:'rect',role:'result',x:55,y:65,w:35,h:25}],arrows:[{from:'first',to:'second',step:2,label:'Changes to',role:'process',kind:'flow',direction:'forward'}]};
  workflow.steps[0].cues=[{text:'The first full sentence.',targets:['first']},{text:'The second full sentence.',targets:['first']}];workflow.steps[1].cues=[{text:'The final full sentence.',targets:['second']}];
  let renderer;await action(()=>{renderer=create(React.createElement(App));});
- await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await meter(-20,1000);await meter(-160,1200);
+ await action(()=>renderer.root.findByType('Home').props.onSubject('Computer',11));await action(()=>press(renderer,'Computer · Ready to talk'));await action(()=>press(renderer,'Talk about the whole book'));await action(()=>press(renderer,'Start voice conversation'));await askByVoice();
  let pending,settled=false;await action(()=>{pending=renderer.root.findByType('Workflow').props.onStep(0);pending.then(()=>settled=true);});
  assert.equal(spoken.at(-1).text,'The first full sentence.');assert.deepEqual(renderer.root.findByType('Workflow').props.highlightTargets,['first']);
  await action(()=>spoken.at(-1).onDone());assert.equal(spoken.at(-1).text,'The second full sentence.');assert.equal(settled,false,'A step must wait for all its sentence cues');
@@ -165,4 +171,41 @@ async function cueSynchronization(){
  await action(()=>renderer.unmount());delete workflow.diagram;delete workflow.steps[0].cues;delete workflow.steps[1].cues;
  console.log('PASS: complete sentence cues highlight the correct shared part and each step waits for every spoken chunk');
 }
-(async()=>{await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();await subjectVoiceTests('English');await subjectVoiceTests('Urdu');await paragraphVoiceFlow('English');await paragraphVoiceFlow('Urdu');await cueSynchronization();})().catch(error=>{console.error(error);process.exit(1);});
+async function classroomControls(){
+ language='English';voiceAvailable=true;recorder.isRecording=false;
+ const permissionsBefore=micPermissions;
+ let renderer;await action(()=>{renderer=create(React.createElement(App));});
+ const entry=()=>renderer.root.findAllByType('TextInput').find(n=>n.props.accessibilityLabel==='Your textbook question');
+ const has=label=>renderer.root.findAllByType('Pressable').some(n=>n.props.accessibilityLabel===label);
+ await action(()=>renderer.root.findByType('Home').props.onStart());
+ assert(has('Class 11')&&has('Class 12'));assert(!has('Class 9')&&!has('Class 10'));
+ await action(()=>press(renderer,'Class 12'));await action(()=>press(renderer,'Computer'));await action(()=>press(renderer,'Computer · Ready to talk'));
+ await action(()=>press(renderer,'Chapter 1 · PDF pp. 1–10'));
+ assert(!entry());assert(has('Type a question')&&has('Play demo')&&has('Start voice conversation'));
+ await action(()=>press(renderer,'Type a question'));await action(()=>entry().props.onChangeText('My chapter question'));
+ await action(()=>press(renderer,'Hide keyboard input'));assert(!entry());await action(()=>press(renderer,'Type a question'));assert.equal(entry().props.value,'My chapter question');
+ await action(()=>press(renderer,'Ask tutor'));assert(!entry());
+ assert.equal(chatRequests.at(-1).chapter,'1');assert.equal(chatRequests.at(-1).grade,12);
+ const beforeCancelledDemo=chatRequests.length;
+ await action(()=>{void press(renderer,'Play demo');});
+ await action(()=>press(renderer,'End conversation'));
+ await action(()=>statusSetter({didJustFinish:true}));
+ assert.equal(chatRequests.length,beforeCancelledDemo,'A cancelled demo must ignore late audio completion');
+ assert(!has('End conversation'));
+ await action(()=>press(renderer,'Ask my own question'));
+ await action(()=>{void press(renderer,'Play demo');});
+ await action(()=>statusSetter({didJustFinish:false}));await action(()=>statusSetter({didJustFinish:true}));
+ assert.deepEqual(chatRequests.at(-1).history,[]);assert.equal(chatRequests.at(-1).chapter,null);
+ await action(()=>press(renderer,'Ask my own question'));
+ await action(()=>press(renderer,'Type a question'));await action(()=>entry().props.onChangeText('A follow-up'));
+ await action(()=>press(renderer,'Ask tutor'));assert.equal(chatRequests.at(-1).chapter,'1');assert.deepEqual(chatRequests.at(-1).history,['My chapter question']);
+ assert.equal(micPermissions,permissionsBefore);assert.equal(recorder.isRecording,false);
+ await action(()=>renderer.unmount());
+ console.log('PASS: old-server grades filtered; typed input collapsed, preserves draft, sends within chapter; whole-book demo keeps conversation and chapter, never opens microphone');
+}
+(async()=>{
+ if(process.argv.includes('--visual-release')){await paragraphVoiceFlow('English');await paragraphVoiceFlow('Urdu');return;}
+ await classroomControls();
+ if(process.argv.includes('--classroom')){await subjectVoiceTests('English');await subjectVoiceTests('Urdu');return;}
+ await run('English');await run('Urdu');await run('English',true);voiceAvailable=true;await recovery();await languageSwitch();await subjectVoiceTests('English');await subjectVoiceTests('Urdu');await paragraphVoiceFlow('English');await paragraphVoiceFlow('Urdu');await cueSynchronization();
+})().catch(error=>{console.error(error);process.exit(1);});

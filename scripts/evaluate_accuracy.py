@@ -4,6 +4,7 @@ Usage: python scripts/evaluate_accuracy.py --dataset evaluation/questions.json -
 """
 import argparse,json,sys,hashlib,datetime
 from pathlib import Path
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend'))
 
 def summarize(rows):
@@ -23,7 +24,7 @@ def run(dataset,answerer):
         row={**q,'judgment':None,'reviewer':'','review_notes':''}
         try:
             result=answerer(q)
-            row.update(status='completed',answer=result.get('answer',''),provider=result.get('provider'),model=result.get('model'),citations=result.get('citations',[]),latency_ms=result.get('latency_ms'),retrieval_hit=any(c.get('page')==q['evidence_page'] for c in result.get('citations',[])))
+            row.update(status='completed',answer=result.get('answer',''),provider=result.get('provider'),model=result.get('model'),citations=result.get('citations',[]),latency_ms=result.get('latency_ms'),fallback_reason=result.get('fallback_reason'),retrieval_hit=any(c.get('page')==q['evidence_page'] for c in result.get('citations',[])))
         except Exception as e:row.update(status='error',error_type=type(e).__name__,retrieval_hit=None)
         rows.append(row)
     return rows

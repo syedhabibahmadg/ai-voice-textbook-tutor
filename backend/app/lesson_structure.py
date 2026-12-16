@@ -34,14 +34,14 @@ def organize_lesson(data,workflow,language):
     conclusion=paragraph(data.get('conclusion')) or paragraph(closing)
     first=first_sentence(workflow['steps'][0]['detail']);last=first_sentence(workflow['steps'][-1]['detail'])
     if not intro:
-        intro={'Urdu':f"آئیے {workflow['title']} کو آسان الفاظ میں سمجھیں۔ {first}",'Roman Urdu':f"Aaiye {workflow['title']} ko asaan alfaaz mein samjhein. {first}"}.get(language,f"Let's understand {workflow['title']}. {first}")
+        intro={'Urdu':f"آئیے {workflow['title']} کو آسان الفاظ میں سمجھیں۔ {first}",'Roman Urdu':f"Aaiye {workflow['title']} ko asaan alfaaz mein samjhein. {first}",'Punjabi':f"ਆਓ {workflow['title']} ਨੂੰ ਸੌਖੇ ਸ਼ਬਦਾਂ ਵਿੱਚ ਸਮਝੀਏ। {first}"}.get(language,f"Let's understand {workflow['title']}. {first}")
     if not conclusion:
         recap=' '.join(dict.fromkeys([first,last]))
-        conclusion={'Urdu':'خلاصہ یہ ہے کہ ','Roman Urdu':'Khulasa yeh hai ke '}.get(language,'To recap, ')+recap
+        conclusion={'Urdu':'خلاصہ یہ ہے کہ ','Roman Urdu':'Khulasa yeh hai ke ','Punjabi':'ਸਾਰ ਇਹ ਹੈ ਕਿ '}.get(language,'To recap, ')+recap
     workflow.update(introduction=intro,conclusion=conclusion,complete_sections=True)
     sections=[]
     for i,step in enumerate(workflow['steps']):
         step['label']=step_label(step['label'])[:100]
         sections.append(f"{i+1}. {step['label']}\n{step['explanation']}")
-    closing_label={'Urdu':'خلاصہ','Roman Urdu':'Khulasa'}.get(language,'Conclusion')
+    closing_label={'Urdu':'خلاصہ','Roman Urdu':'Khulasa','Punjabi':'ਸਾਰ'}.get(language,'Conclusion')
     return intro+'\n\n'+'\n\n'.join(sections)+'\n\n'+closing_label+'\n'+conclusion

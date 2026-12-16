@@ -11,6 +11,11 @@ def corpus(tmp_path, monkeypatch):
     monkeypatch.delenv('TUTOR_EMBED_MODEL', raising=False)
     monkeypatch.delenv('TUTOR_LLM_MODEL', raising=False)
     monkeypatch.setenv('AI_PROVIDER','extractive')
+    # These tests exercise evidence filtering, not the external Groq service.
+    # The production generator is Groq-only and no longer reads AI_PROVIDER.
+    from app.providers import extractive
+    monkeypatch.setattr('app.main.generate', lambda query, passages, language, history:
+                        extractive(passages, language=language, question=query))
     books = json.loads(ingest.MANIFEST.read_text())
     for grade, subject, text in [(11,'Chemistry','Chapter 1\nIonization energy is the energy required to remove an electron from a gaseous atom.'),(9,'Computer','Chapter 1\nA computer processes data using hardware and software.')]:
         book = next(b for b in books if b['grade']==grade and b['subject']==subject)

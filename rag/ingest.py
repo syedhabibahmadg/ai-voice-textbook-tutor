@@ -7,7 +7,7 @@ import re
 import sqlite3
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
-import fitz
+import pymupdf as fitz
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA = Path(os.getenv('TUTOR_DATA', str(ROOT / 'data/processed')))

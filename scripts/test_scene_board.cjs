@@ -15,7 +15,12 @@ async function frame(){clock+=80;const batch=[...frames.values()];frames.clear()
  assert(!renderer.root.findAllByType('Pressable').some(n=>n.props.accessibilityLabel==='Reveal diagram answer'));
  await act(async()=>renderer.update(React.createElement(SceneBoard,{...props,time:scene.diagram.duration,explaining:false,overview:true,urdu:true})));
  for(let i=0;i<10;i++)await frame();
- const view=renderer.root.findByType('Svg').props.viewBox.split(' ').map(Number);assert.deepEqual(view,[0,0,360,500]);
+ const [x,y,width,height]=renderer.root.findByType('Svg').props.viewBox.split(' ').map(Number);
+ assert(width>0&&height>0);
+ for(const label of scene.labels) {
+  assert(label.x>=x&&label.y>=y&&label.x+label.w<=x+width&&label.y+label.h<=y+height,
+   `Overview clips ${label.text}`);
+ }
  await act(async()=>renderer.root.findAllByType('Pressable').find(n=>n.props.accessibilityLabel==='Reveal diagram answer').props.onPress());
  assert(renderer.root.findAllByType('Text').some(n=>n.children.join('')===spec.quiz.answer));assert.deepEqual(selected,[2]);
  assert(renderer.root.findAllByType('Text').some(n=>n.props.style?.writingDirection==='rtl'));

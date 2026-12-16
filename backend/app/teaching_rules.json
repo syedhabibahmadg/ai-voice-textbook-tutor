@@ -1,0 +1,192 @@
+{
+  "topics": {
+    "sperm_cell": "sperms?\\b|spermatozo|gamete|reproduct|flagell|نطف|سپرم|ਸ਼ੁਕਰਾਣੂ",
+    "mitosis": "mitosis|mitotic|cell division|reproduct|تقسیم|تولید|ਮਾਈਟੋਸਿਸ|ਪ੍ਰਜਨਨ",
+    "reproduction": "reproduct|sperms?\\b|fertili[sz]|zygote|gamete|تولید|بارآوری|ਪ੍ਰਜਨਨ",
+    "notochord": "notochord|نوٹوکارڈ|ਨੋਟੋਕਾਰਡ",
+    "chloroplast": "photosynthesis|chloroplast|calvin|ضیائی|ਪ੍ਰਕਾਸ਼",
+    "transverse_wave": "transverse|عرضی|ਅਨੁਪ੍ਰਸਥ",
+    "newton": "newton|نیوٹن|ਨਿਊਟਨ",
+    "force_graph": "newton|نیوٹن|ਨਿਊਟਨ",
+    "right_triangle": "triangle|pythagor|قائمہ|ਸਮਕੋਣ",
+    "covalent": "covalent|کوویلنٹ|ਸਹਿਸੰਯੋਜਕ",
+    "network": "network|نیٹ ورک|ਨੈੱਟਵਰਕ",
+    "sdlc": "sdlc|software development life cycle"
+  },
+  "recipes": {
+    "biology": [
+      [
+        "sperm_cell", "flagellum",
+        "sperm cells move with their flagella|sperm consists of three parts.{0,20}a head,? a midpiece and a tail",
+        "\\bsperms?\\b|\\bflagell(?:um|a)\\b|سپرم|ਸ਼ੁਕਰਾਣੂ"
+      ],
+      [
+        "sperm_cell", "form",
+        "sperm consists of three parts.{0,20}a head,? a midpiece and a tail",
+        "(?:sperm|اسپرم|ਸ਼ੁਕਰਾਣੂ).{0,80}(?:head|midpiece|tail|سر|ਪੂਛ)|(?:head|midpiece).{0,60}(?:tail|flagell)"
+      ],
+      [
+        "sperm_cell", "movement",
+        "sperm cells move with their flagella|(?:flagellum|tail)[^.!?]{0,65}(?:propels?|propulsion|swimming)[^.!?]{0,45}sperm|tail allows the sperm to swim",
+        "(?:sperm|flagell|tail|سپرم|ਸ਼ੁਕਰਾਣੂ).{0,72}(?:mov|propel|swim|travel|حرکت|تیر|ਤੈਰ)|(?:moves?|swim\\w*|propel\\w*).{0,26}(?:with|using|sperm|flagell)"
+      ],
+      [
+        "mitosis", "division",
+        "mitosis produces (?:two )?(?:genetically )?identical daughter cells|mitosis[^.!?]{0,60}(?:two (?:genetically )?identical daughter cells)",
+        "mitosis|mitotic.{0,15}division|identical daughter cells|مائٹوسس|ਮਾਈਟੋਸਿਸ"
+      ],
+      [
+        "reproduction",
+        "gametes",
+        "(?:meiosis|meiotic division).{0,55}(?:creates?|forms?|produces?|formation of).{0,35}(?:gametes?|sperms?)|(?:germinal|germline) cells.{0,45}make sperms?.{0,40}by meiosis",
+        "gamet(?:e|es|ogenesis)|meiosis|گیمیٹس|ਮਿਓਸਿਸ"
+      ],
+      [
+        "reproduction",
+        "fusion",
+        "(?:sperm(?: cell)? and (?:the )?(?:egg|ovum)|(?:egg|ovum) and (?:the )?sperm(?: cell)?).{0,28}fus.{0,90}zygote|fertili[sz]ation of the ovum.{0,55}the resulting zygote",
+        "fertili[sz]ation|(?:sperm|egg|ovum).{0,70}(?:fus|combin|zygote)|بارآوری|ਫਰਟੀਲਾਈਜ਼ੇਸ਼ਨ"
+      ],
+      [
+        "reproduction",
+        "division",
+        "zygote.{0,55}(?:mitotic divisions?|divides?|first few divisions)|first few divisions in (?:the )?zygote",
+        "zygote.{0,80}(?:divid|division|develop)|(?:divid|division).{0,70}zygote|zygote.{0,55}(?:تقسیم|ਵੰਡ)"
+      ],
+      [
+        "notochord",
+        "rod",
+        "notochord.{0,160}rod.like",
+        "notochord|rod.like"
+      ],
+      [
+        "notochord",
+        "position",
+        "notochord.{0,260}between\\s+(?:the\\s+)?gut\\s+and\\s+(?:the\\s+)?dorsal\\s+nerve\\s+cord",
+        "(?:notochord|\\bit\\b|\\brod\\b).{0,45}between.{0,40}(?:gut.*nerve cord|nerve cord.*gut)|(?:gut|آنت).*nerve cord.*(?:درمیان|ਵਿਚਕਾਰ)|nerve cord.*(?:gut|آنت).*(?:درمیان|ਵਿਚਕਾਰ)"
+      ],
+      [
+        "notochord",
+        "retention",
+        "lower chordates retain this notochord throughout life",
+        "lower chordates.*(?:retain|throughout life|برقرار|رہتا|ਰਹਿੰਦਾ)"
+      ],
+      [
+        "notochord",
+        "replacement",
+        "in vertebrates it is partly or entirely replaced by vertebral column",
+        "(?:vertebrates?|vertebral column).*(?:replac|partly|entirely|تبدیل|ਬਦਲ)|replac.*(?:vertebral column|backbone)"
+      ],
+      [
+        "chloroplast",
+        "thylakoids",
+        "light.dependent reactions take place on the thylakoid membranes",
+        "light.dependent.*thylakoid|thylakoid.*(?:light|روشنی|ਰੌਸ਼ਨੀ)"
+      ],
+      [
+        "chloroplast",
+        "stroma",
+        "light.independent reactions take place in the stroma.of the chloroplasts",
+        "(?:light.independent|calvin).*stroma|stroma.*(?:light.independent|calvin)"
+      ]
+    ],
+    "physics": [
+      [
+        "transverse_wave",
+        "axes",
+        "perpendicular to the direction of propagation of\\s*(?:the\\s*)?waves?",
+        "(?:perpendicular|عمود|ਲੰਬ).*(?:wave|لہر|ਤਰੰਗ)|(?:wave|لہر|ਤਰੰਗ).*(?:perpendicular|عمود|ਲੰਬ)"
+      ],
+      [
+        "newton",
+        "body",
+        "newton.{0,700}\\bf\\s*=\\s*m\\s*a\\b",
+        "(?:force|قوت|ਬਲ).*(?:accelerat|تعجیل|ਪ੍ਰਵੇਗ)|(?:accelerat|تعجیل|ਪ੍ਰਵੇਗ).*(?:force|قوت|ਬਲ)"
+      ],
+      [
+        "force_graph",
+        "graph",
+        "newton.{0,700}\\bf\\s*=\\s*m\\s*a\\b",
+        "(?:same|constant|fixed) mass.*(?:more|greater|increas).*force.*accelerat|accelerat.*proportional.*force.*(?:same|constant|fixed) mass"
+      ]
+    ],
+    "chemistry": [
+      [
+        "covalent",
+        "atoms",
+        "covalent bonds?[^.!?]{0,150}shar\\w+[^.!?]{0,45}electrons?\\b",
+        "\\batoms?\\b|ایٹم|ਪਰਮਾਣੂ"
+      ],
+      [
+        "covalent",
+        "sharing",
+        "covalent bonds?[^.!?]{0,150}shar\\w+[^.!?]{0,45}electrons?\\b",
+        "(?:\\bshar\\w*|مشترک|بانٹ|ਸਾਂਝ).*(?:electron|الیکٹران|ਇਲੈਕਟ੍ਰਾਨ)|(?:electron|الیکٹران|ਇਲੈਕਟ੍ਰਾਨ).*(?:\\bshar\\w*|مشترک|بانٹ|ਸਾਂਝ)"
+      ]
+    ],
+    "mathematics": [
+      [
+        "right_triangle",
+        "triangle",
+        "right[- ]angl(?:e|ed)\\s+triangle|right\\s*triangle",
+        "right[- ]angl(?:e|ed)\\s+triangle|right\\s*triangle|قائمہ|ਸਮਕੋਣ"
+      ]
+    ],
+    "computer": [
+      [
+        "network",
+        "devices",
+        "network\\s+allows\\s+different devices to connect and communicate",
+        "\\bdevices?\\b|آلات|ਉਪਕਰਨ"
+      ],
+      [
+        "network",
+        "exchange",
+        "network\\s+allows\\s+different devices to connect and communicate",
+        "communicat\\w+|shar\\w+|رابط|معلومات|ਜਾਣਕਾਰੀ"
+      ],
+      [
+        "sdlc",
+        "requirements",
+        "requirement gathering.{0,110}(?:initial phase|understand)",
+        "requirements?|ضرورت|ਲੋੜ"
+      ],
+      [
+        "sdlc",
+        "design",
+        "design phase.{0,100}plan out how\\s*the software",
+        "design|ڈیزائن|ਡਿਜ਼ਾਈਨ"
+      ],
+      [
+        "sdlc",
+        "code",
+        "programmers translate these specifications into a programming language",
+        "cod(?:e|ing)|کوڈ|ਕੋਡ"
+      ],
+      [
+        "sdlc",
+        "testing",
+        "testing is the process of checking software",
+        "test|جانچ|ਟੈਸਟ"
+      ],
+      [
+        "sdlc",
+        "deployment",
+        "deployment is the process of making software available",
+        "deploy|صارف|ਉਪਲਬਧ"
+      ],
+      [
+        "sdlc",
+        "maintenance",
+        "final phase involves ongoing maintenance and updates",
+        "maintenan|updat|اپ ڈیٹ|ਅੱਪਡੇਟ"
+      ]
+    ]
+  },
+  "labels": {
+    "English": "schematic",
+    "Urdu": "خاکہ",
+    "Punjabi": "ਰੇਖਾ-ਚਿੱਤਰ",
+    "Roman Urdu": "khaka"
+  }
+}

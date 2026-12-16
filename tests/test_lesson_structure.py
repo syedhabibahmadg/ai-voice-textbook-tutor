@@ -38,6 +38,13 @@ def test_missing_paragraphs_use_supported_details_not_canned_facts():
 ])
 def test_explicit_localized_paragraphs_survive_display_and_language_validation(language,intro,closing):
  value=body('1. Light absorption\nLight reactions absorb light.\n2. Carbon fixation\nThe Calvin cycle fixes carbon dioxide.',introduction=intro,conclusion=closing)
+ if language=='Urdu':
+  sections=[('روشنی کا جذب','روشنی والے عمل میں روشنی جذب ہوتی ہے۔'),
+            ('Carbon fixation','Calvin cycle میں carbon dioxide استعمال ہوتی ہے۔')]
+  value['workflow']['title']='Photosynthesis کا عمل'
+  value['answer']='\n'.join(f'{i}. {label}\n{detail}' for i,(label,detail) in enumerate(sections,1))
+  for step,(label,detail) in zip(value['workflow']['steps'],sections):
+   step.update(label=label,detail=detail)
  result=require_response_language(validate(json.dumps(value),EVIDENCE,language),language)
  assert result['workflow']['introduction']==intro
  assert result['workflow']['conclusion']==closing
@@ -53,7 +60,7 @@ def test_unmatched_number_does_not_attach_unrelated_explanation():
  flow=validate(json.dumps(value),EVIDENCE)['workflow']
  assert flow['steps'][0]['explanation']=='Light reactions absorb light.'
 
-@pytest.mark.parametrize('language',['English','Urdu','Roman Urdu'])
+@pytest.mark.parametrize('language',['English','Urdu','Roman Urdu','Punjabi'])
 def test_worked_math_also_has_opening_and_closing_paragraphs(language):
  result=solve('2x+3=11',language);flow=result['workflow']
  assert flow['introduction'] and flow['conclusion']

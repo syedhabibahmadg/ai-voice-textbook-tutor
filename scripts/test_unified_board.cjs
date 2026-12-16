@@ -8,6 +8,7 @@ global.requestAnimationFrame=cb=>{frames.set(++id,cb);return id;};global.cancelA
 const load=Module._load;
 Module._load=function(name,parent,isMain){
  if(name==='./RealityScene')return {__esModule:true,default:'RealityScene'};
+ if(name==='react-native-safe-area-context')return {SafeAreaView:'SafeAreaView'};
  if(name==='react-native')return {Modal:'Modal',SafeAreaView:'SafeAreaView',ScrollView:'ScrollView',View:'View',Text:'Text',Pressable:'Pressable',StyleSheet:{create:v=>v}};
  if(name==='react-native-svg')return {__esModule:true,default:'Svg',Circle:'Circle',Path:'Path'};
  return load.call(this,name,parent,isMain);

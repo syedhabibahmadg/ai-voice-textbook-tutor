@@ -2,7 +2,8 @@ param([switch]$Setup,[switch]$Restart)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 Set-Location -LiteralPath $repo
-$venvPython = Join-Path $repo '.venv\Scripts\python.exe'
+. (Join-Path $PSScriptRoot 'python_environment.ps1')
+$venvPython = Get-TutorPython $repo
 $logDir = Join-Path $repo 'data\logs'
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 try {
@@ -24,7 +25,7 @@ try {
         exit 0
     }
     if (-not (Test-Path -LiteralPath $venvPython)) { throw 'Run setup_server.bat once before starting the server.' }
-    & $venvPython -c 'import fastapi,uvicorn,fitz,groq,dotenv,multipart'
+    & $venvPython -c 'import fastapi,uvicorn,pymupdf,groq,dotenv,multipart'
     if ($LASTEXITCODE) { throw 'Dependencies are missing. Run setup_server.bat.' }
     $listener = Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue
     if ($listener -and $Restart) {
@@ -46,6 +47,8 @@ try {
     $addresses = Get-NetIPConfiguration | Where-Object { $_.IPv4DefaultGateway -and $_.IPv4Address } | ForEach-Object { $_.IPv4Address.IPAddress }
     if (-not $addresses) { $addresses = @('127.0.0.1'); Write-Warning 'No active LAN gateway found. Connect the laptop to Wi-Fi.' }
     foreach ($ip in $addresses) { Write-Host "Phone server URL: http://${ip}:8000    Health: http://${ip}:8000/health" }
+    Write-Host 'Shared testing: up to 10 devices can submit turns; AI and speech work is queued.'
+    Write-Host 'Queue status: http://127.0.0.1:8000/api/v1/capacity'
     Write-Host 'Keep this window open. Press Ctrl+C to stop. Allow private-network access only.'
     $env:PYTHONPATH = "$repo;$repo\backend"
     $ErrorActionPreference = 'Continue'

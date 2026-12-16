@@ -1,5 +1,7 @@
+import {theme,Icon} from './ui';
 import React,{useState} from 'react';
-import {Modal,SafeAreaView,View,Text,Pressable,StyleSheet} from 'react-native';
+import {Modal,View,Text,Pressable,StyleSheet} from 'react-native';
+import {SafeAreaView} from 'react-native-safe-area-context';
 import Svg,{Path} from 'react-native-svg';
 import RealityScene from './RealityScene';
 import type {RealitySpec} from './reality';
@@ -14,7 +16,7 @@ export default function DiagramFullscreen({simulation,scene,visible,data,drawing
  if(!visible)return null;
  const scale=Math.min(size.width/drawingWidth,size.height/drawing.height),left=(size.width-drawingWidth*scale)/2,top=(size.height-drawing.height*scale)/2;
  return <Modal visible animationType="slide" onRequestClose={onClose}><SafeAreaView style={s.root}>
-  <View style={s.header}><Text style={s.title}>{data.title}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close full screen" onPress={onClose} style={s.close}><Text>{urdu?'واپس':'Close'}</Text></Pressable></View>
+  <View style={s.header}><Text style={s.title}>{data.title}</Text><Pressable accessibilityRole="button" accessibilityLabel="Close full screen" onPress={onClose} style={s.close}><Icon name="back" size={16} color="white"/><Text style={{color:'white',fontWeight:'700'}}>{urdu?'واپس':'Close'}</Text></Pressable></View>
   <Text style={s.hint}>{urdu?'کسی قدم پر دبائیں، اس کی پوری وضاحت کھل جائے گی۔':'Tap a step to open its full explanation.'}</Text>
   <View style={s.canvas} onLayout={e=>setSize({width:e.nativeEvent.layout.width,height:e.nativeEvent.layout.height})}>
    {simulation?<RealityScene spec={simulation} step={data.steps.length-1} urdu={urdu} height={Math.max(300,size.height)} quiz={scene?.spec.quiz}/>:scene?<SceneBoard quiz={false} scene={scene} time={drawing.duration} selected={0} explaining={false} pulse={1} overview urdu={urdu} session={0} height={Math.max(240,size.height-40)} onSelect={onSelect}/>:<>
@@ -30,4 +32,4 @@ export default function DiagramFullscreen({simulation,scene,visible,data,drawing
   </View>
  </SafeAreaView></Modal>;
 }
-const s=StyleSheet.create({root:{flex:1,backgroundColor:'#fffefa',padding:18},header:{flexDirection:'row',gap:12,alignItems:'center'},title:{fontSize:20,fontWeight:'800',color:'#174c3b',flex:1},close:{padding:14,borderRadius:12,backgroundColor:'#dfede5'},hint:{color:'#526c5d',fontSize:14,marginVertical:14},canvas:{flex:1,overflow:'hidden'}});
+const s=StyleSheet.create({root:{flex:1,backgroundColor:theme.bg,padding:18},header:{flexDirection:'row',gap:12,alignItems:'center'},title:{fontSize:20,fontWeight:'800',color:'#174c3b',flex:1},close:{flexDirection:'row',alignItems:'center',gap:6,padding:14,borderRadius:15,backgroundColor:theme.primary},hint:{color:'#526c5d',fontSize:14,marginVertical:14},canvas:{flex:1,overflow:'hidden',borderRadius:20,backgroundColor:'white',borderWidth:1,borderColor:theme.line}});

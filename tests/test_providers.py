@@ -8,6 +8,10 @@ from app import providers as p
 
 EVIDENCE=[dict(id='real:12:0',book_id='real',chapter='1',grade=11,subject='Chemistry',page=12,text='Ionization energy is the energy needed to remove one electron from an atom.')]
 
+@pytest.mark.parametrize('payload',[[],None,{'answer':'Answer','sources':None},{'answer':'Answer','sources':['real:12:0']}])
+def test_malformed_provider_json_is_repairable(payload):
+    with pytest.raises(ValueError):p.validate(json.dumps(payload),EVIDENCE)
+
 def fake_groq(content):
     return SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=lambda **kwargs:SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))],usage=None))))
 
@@ -20,19 +24,33 @@ def test_verified_generated_sources(monkeypatch):
     assert result['provider']=='groq' and result['citations'][0]['page']==12
     assert result['citations'][0]['subject']=='Chemistry'
 
+def test_repair_receives_rejected_json_and_can_recover_second_attempt(monkeypatch):
+    monkeypatch.setattr(p,'selected_groq_model',lambda:'verified-test-model')
+    invalid=json.dumps({'answer':'An answer','sources':[{'id':'invented','quote':'invented source text'}]})
+    valid=json.dumps({'answer':'Energy is needed to remove an electron.','sources':[{'id':'real:12:0','quote':'energy needed to remove one electron'}]})
+    calls=[]
+    def completion(model,**kwargs):
+        calls.append(kwargs)
+        if len(calls)>1:
+            assert kwargs['messages'][-2]=={'role':'assistant','content':invalid}
+            assert 'unsupported_citation' in kwargs['messages'][-1]['content']
+        return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=valid if len(calls)==3 else invalid))],usage=None),model
+    monkeypatch.setattr(p,'groq_completion',completion)
+    result=p.generate('What is ionization energy?',EVIDENCE)
+    assert result['grounded'] and len(calls)==3
+
 def test_invented_citation_never_switches_provider(monkeypatch):
     monkeypatch.setenv('AI_PROVIDER','auto')
     monkeypatch.setattr(p,'selected_groq_model',lambda:'verified-test-model')
     monkeypatch.setattr(p,'groq_client',lambda:fake_groq(json.dumps({'answer':'An answer','sources':[{'id':'invented','quote':'invented source text'}]})))
-    monkeypatch.setattr(p,'ollama_models',lambda:pytest.fail('Invalid generated content must not trigger another provider'))
     result=p.generate('Question',EVIDENCE)
-    assert result['provider']=='extractive' and result['fallback_reason']=='generated_evidence_validation_failed'
+    assert result['provider']=='groq' and result['fallback_reason']=='generated_evidence_validation_failed'
 
 def test_groq_unavailable_falls_back(monkeypatch):
     monkeypatch.setenv('AI_PROVIDER','groq')
     monkeypatch.setattr(p,'selected_groq_model',lambda:(_ for _ in ()).throw(ConnectionError()))
-    result=p.generate('Question',EVIDENCE)
-    assert result['provider']=='extractive' and result['grounded']
+    result=p.generate('What is ionization energy?',EVIDENCE)
+    assert result['provider']=='groq' and not result['grounded']
 
 def test_abstention_does_not_fallback(monkeypatch):
     monkeypatch.setenv('AI_PROVIDER','groq')
@@ -54,18 +72,16 @@ def test_status_and_speech_without_key(monkeypatch):
         assert client.post('/api/v1/speech/transcribe',files={'file':('test.m4a',b'not audio','audio/mp4')}).status_code==503
 
 def test_two_independent_clients(monkeypatch):
-    monkeypatch.setenv('AI_PROVIDER','extractive')
+    # Exercise the provider outage even on a clean checkout with no private PDFs.
+    monkeypatch.setattr('app.main.search', lambda query, book, chapter: EVIDENCE)
+    monkeypatch.setattr(p,'selected_groq_model',lambda:(_ for _ in ()).throw(ConnectionError()))
     def query(_):
         with TestClient(app) as client:
-            result=client.post('/api/v1/chat',json={'grade':11,'subject':'Chemistry','textbook':'1yEloqkUnyr8m5bThpJaZH4I2K8ILjJVm','chapter':'1','query':'What is ionization energy?'}).json()
-            return result
-    # Use local authorized corpus only when available; portable fixture tests cover filtering separately.
-    from app.catalog import books
-    if not any(b.get('chunk_count') and b['grade']==11 and b['subject']=='Chemistry' for b in books()):
-        pytest.skip('Real textbook index is local only')
+            response=client.post('/api/v1/chat',json={'grade':11,'subject':'Chemistry','textbook':'1yEloqkUnyr8m5bThpJaZH4I2K8ILjJVm','chapter':'1','query':'What is ionization energy?'})
+            return response.status_code,response.json(),response.headers
     with ThreadPoolExecutor(max_workers=2) as pool:
         results=list(pool.map(query,range(2)))
-    assert all(r['provider']=='extractive' and r['citations'][0]['page']==12 for r in results)
+    assert all(code==503 and 'detail' in body and headers.get('retry-after') for code,body,headers in results)
 
 
 def test_quote_typography_does_not_reject_a_real_source():
@@ -84,9 +100,9 @@ def test_no_evidence_uses_selected_language_without_paid_call(monkeypatch,langua
     assert not result['grounded']
 
 def test_urdu_provider_failure_never_reads_raw_english(monkeypatch):
-    monkeypatch.setenv('AI_PROVIDER','extractive')
+    monkeypatch.setattr(p,'selected_groq_model',lambda:(_ for _ in ()).throw(ConnectionError()))
     result=p.generate('Question',EVIDENCE,'Urdu')
-    assert 'کتاب' in result['answer'] and 'Ionization' not in result['answer']
+    assert 'Groq' in result['answer'] and 'Ionization' not in result['answer']
     assert not result['grounded']
 
 def test_urdu_generated_abstention_is_localized(monkeypatch):
@@ -119,7 +135,7 @@ def test_english_language_guard_checks_diagram_and_answer_but_keeps_original_sou
     assert p.require_response_language(answer,'English') is answer
     answer['workflow']['title']='اردو عنوان'
     with pytest.raises(ValueError,match='response_language_mismatch'):p.require_response_language(answer,'English')
-    assert p.require_response_language(answer,'Urdu') is answer
+    with pytest.raises(ValueError,match='response_language_mismatch'):p.require_response_language(answer,'Urdu')
 
 def test_urdu_preserves_english_technical_spelling_without_changing_source_quotes():
     result={'answer':'سافٹ ویئر کا ڈیزائن اور ٹیسٹنگ','workflow':{'title':'کوڈنگ','steps':[{'label':'ڈیزائن','detail':'کوڈ لکھیں','explanation':'ڈیٹا بیس بنائیں'}]},'citations':[{'text':'اصل سافٹ ویئر'}]}
@@ -139,3 +155,54 @@ def test_teaching_scenes_follow_the_step_action_instead_of_repeating_computer():
     assert [p.teaching_scene(label,'computer') for label in labels]==['requirements','blueprint','code','testing','deployment','maintenance']
     assert p.teaching_scene('Genetic Code','cell')=='cell'
     assert p.teaching_scene('Code of Conduct','book')=='book'
+
+def test_urdu_question_followed_by_english_prose_is_rejected():
+    with pytest.raises(ValueError, match='response_language_mismatch'):
+        p.require_response_language({'answer':'یہ کہاں ہے؟\nThe evidence states that it is behind the gate.'}, 'Urdu')
+
+def test_noisy_scan_is_not_returned_as_an_answer():
+    source={**EVIDENCE[0],'text':'___ || FiguRE 2 ### Ionization = | _'}
+    result=p.extractive([source],question='What is ionization?')
+    assert not result['grounded'] and source['text'] not in result['answer']
+
+def test_seating_answer_uses_current_source():
+    source={**EVIDENCE[0],'text':'Young Mary, Sitting beside the fountain, waved.'}
+    result=p.sitting_location('Where does Young Mary sit?', [source], 'English')
+    assert result['answer']=='Young Mary sits beside the fountain.'
+
+def test_groq_cooldown_skips_exhausted_model(monkeypatch):
+    calls=[]
+    class QuotaError(Exception):
+        status_code=429
+        response=SimpleNamespace(headers={'retry-after':'120'})
+    def complete(model,**kwargs):
+        calls.append(model)
+        if model=='primary':raise QuotaError()
+        return object()
+    monkeypatch.setattr(p,'COOLDOWNS',{})
+    monkeypatch.setattr(p,'groq_models',lambda:['primary','secondary'])
+    monkeypatch.setenv('GROQ_RATE_LIMIT_FALLBACK_MODELS','secondary')
+    monkeypatch.setattr(p,'groq_client',lambda:SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=complete))))
+    for _ in range(2):
+        assert p.groq_completion('primary')[1]=='secondary'
+    assert calls==['primary','secondary','secondary']
+
+def test_partial_keyword_overlap_cannot_substitute_another_circuit():
+    passage={**EVIDENCE[0],'text':'In an RL circuit the resistor dissipates power and the inductor stores energy.'}
+    assert not p.extractive([passage],question='In an RC circuit which component dissipates power?')['grounded']
+
+
+def test_groq_bad_request_tries_another_available_groq_model(monkeypatch):
+    calls=[]
+    class ModelRequestError(Exception):
+        status_code=400
+    def complete(model,**kwargs):
+        calls.append(model)
+        if model=='primary':raise ModelRequestError()
+        return object()
+    monkeypatch.setattr(p,'COOLDOWNS',{})
+    monkeypatch.setattr(p,'groq_models',lambda:['primary','secondary'])
+    monkeypatch.setenv('GROQ_RATE_LIMIT_FALLBACK_MODELS','secondary')
+    monkeypatch.setattr(p,'groq_client',lambda:SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=complete))))
+    assert p.groq_completion('primary')[1]=='secondary'
+    assert calls==['primary','secondary']
